@@ -128,3 +128,11 @@ def test_tool_error_does_not_crash_loop():
     result = agent.run("试试", conversation)
     assert result.text == "工具失败了"
     assert "工具执行出错" in conversation.messages[2].content
+
+
+def test_empty_text_is_stored_as_empty_string():
+    agent = _agent([LLMResponse(None, [])])
+    conversation = Conversation()
+    agent.run("嗨", conversation)
+    assert conversation.messages[-1].role == "assistant"
+    assert conversation.messages[-1].content == ""

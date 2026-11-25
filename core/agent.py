@@ -34,7 +34,7 @@ class Agent:
             ]
             response = self.llm.complete(messages, self.tools.specs())
             if not response.tool_calls:
-                conversation.add_assistant(response.text)
+                conversation.add_assistant(response.text or "")
                 return AgentResult(response.text or "", step, "completed")
             conversation.add_assistant(response.text, tool_calls=response.tool_calls)
             for call in response.tool_calls:
