@@ -1,0 +1,47 @@
+from dotenv import load_dotenv
+
+from config import load_settings
+from context.conversation import Conversation
+from core.agent import Agent
+from llm.client import OpenAICompatClient
+from prompts import SYSTEM_PROMPT
+from tools.builtin import create_builtin_registry
+
+
+def main() -> None:
+    load_dotenv()
+    settings = load_settings()
+    client = OpenAICompatClient(
+        api_key=settings.api_key,
+        base_url=settings.base_url,
+        model=settings.model,
+    )
+    agent = Agent(
+        llm=client,
+        tools=create_builtin_registry(),
+        system_prompt=SYSTEM_PROMPT,
+        max_steps=settings.max_steps,
+        on_event=print,
+    )
+    conversation = Conversation()
+
+    print("Mini Agent 已启动。输入 exit 退出。")
+    while True:
+        try:
+            user_input = input("你> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            break
+        if user_input in {"exit", "quit"}:
+            break
+        if not user_input:
+            continue
+        try:
+            result = agent.run(user_input, conversation)
+            print(f"助手> {result.text}")
+        except Exception as exc:
+            print(f"出错了: {exc}（本轮已中断，可以继续输入）")
+
+
+if __name__ == "__main__":
+    main()
