@@ -1,0 +1,71 @@
+import os
+import sys
+import threading
+from typing import Iterable, Iterator, TextIO
+
+from dotenv import load_dotenv
+
+from bridge.protocol import decode_line, encode_line
+from bridge.service import BridgeService
+from bridge.sessions import SessionStore
+from config import load_settings
+from llm.client import OpenAICompatClient
+from prompts import SYSTEM_PROMPT
+
+
+class JsonLineWriter:
+    def __init__(self, stream: TextIO) -> None:
+        self._stream = stream
+        self._lock = threading.Lock()
+
+    def send(self, obj: dict) -> None:
+        with self._lock:
+            self._stream.write(encode_line(obj))
+            self._stream.flush()
+
+
+def iter_lines(stream: Iterable[str]) -> Iterator[str]:
+    for line in stream:
+        if line.strip():
+            yield line
+
+
+def main() -> None:
+    load_dotenv()
+    writer = JsonLineWriter(sys.stdout)
+    try:
+        settings = load_settings()
+    except ValueError as exc:
+        writer.send({"type": "error", "message": str(exc)})
+        sys.exit(1)
+    store = SessionStore(os.environ.get("AGENT_DB_PATH", "sessions.db"))
+    llm = OpenAICompatClient(
+        api_key=settings.api_key,
+        base_url=settings.base_url,
+        model=settings.model,
+    )
+    service = BridgeService(
+        store=store,
+        llm=llm,
+        emit=writer.send,
+        system_prompt=os.environ.get("AGENT_SYSTEM_PROMPT", SYSTEM_PROMPT),
+        max_steps=settings.max_steps,
+    )
+    writer.send({"type": "ready"})
+    for line in iter_lines(sys.stdin):
+        try:
+            request = decode_line(line)
+        except ValueError as exc:
+            writer.send({"type": "error", "message": f"无法解析的请求: {exc}"})
+            continue
+        kind = request.get("type")
+        if kind == "turn.start":
+            service.start_turn(request)
+        elif kind == "turn.cancel":
+            service.cancel(request.get("session_id", ""))
+        else:
+            service.handle(request)
+
+
+if __name__ == "__main__":
+    main()
