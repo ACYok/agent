@@ -1,0 +1,75 @@
+import { spawn, type ChildProcessWithoutNullStreams } from "child_process";
+import { LineBuffer } from "../shared/line-buffer";
+import type { AgentEvent, AgentRequest } from "../shared/protocol";
+
+export interface PythonBridgeOptions {
+  pythonBin: string;
+  repoRoot: string;
+  dbPath: string;
+  apiKey: string;
+  baseUrl: string;
+  model: string;
+  onEvent: (event: AgentEvent) => void;
+  onError: (message: string) => void;
+}
+
+export class PythonBridge {
+  private child: ChildProcessWithoutNullStreams | null = null;
+  private readonly buffer = new LineBuffer();
+
+  constructor(private readonly options: PythonBridgeOptions) {}
+
+  start(): void {
+    const child = spawn(this.options.pythonBin, ["-m", "bridge.main"], {
+      cwd: this.options.repoRoot,
+      env: {
+        ...process.env,
+        DEEPSEEK_API_KEY: this.options.apiKey,
+        DEEPSEEK_BASE_URL: this.options.baseUrl,
+        DEEPSEEK_MODEL: this.options.model,
+        AGENT_DB_PATH: this.options.dbPath,
+        PYTHONIOENCODING: "utf-8"
+      }
+    });
+    this.child = child;
+
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => {
+      for (const line of this.buffer.push(chunk)) {
+        try {
+          this.options.onEvent(JSON.parse(line) as AgentEvent);
+        } catch (error) {
+          this.options.onError(`无法解析 Python 输出: ${String(error)}`);
+        }
+      }
+    });
+
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (chunk: string) => {
+      console.error("[python]", chunk);
+    });
+
+    child.on("error", (error) => {
+      if (this.child === child) {
+        this.options.onError(`Python 启动失败: ${error.message}`);
+      }
+    });
+
+    child.on("exit", (code) => {
+      if (this.child === child) {
+        this.child = null;
+        this.options.onError(`Python 进程已退出（code ${code}）`);
+      }
+    });
+  }
+
+  send(request: AgentRequest): void {
+    this.child?.stdin.write(`${JSON.stringify(request)}\n`);
+  }
+
+  stop(): void {
+    const child = this.child;
+    this.child = null;
+    child?.kill();
+  }
+}

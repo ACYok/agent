@@ -1,74 +1,123 @@
-import { app, shell, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'path'
-import { electronApp, optimizer, is } from '@electron-toolkit/utils'
-import icon from '../../resources/icon.png?asset'
+import { app, shell, BrowserWindow, ipcMain } from "electron";
+import { join, resolve } from "path";
+import { randomUUID } from "crypto";
+import { electronApp, optimizer, is } from "@electron-toolkit/utils";
+import icon from "../../resources/icon.png?asset";
+import { PythonBridge } from "./python-bridge";
+import { readSettings, writeSettings } from "./settings";
+import type { AgentEvent, AgentRequest, Settings } from "../shared/protocol";
+
+let mainWindow: BrowserWindow | null = null;
+let bridge: PythonBridge | null = null;
 
 function createWindow(): void {
-  // Create the browser window.
-  const mainWindow = new BrowserWindow({
-    width: 900,
-    height: 670,
+  mainWindow = new BrowserWindow({
+    width: 1200,
+    height: 800,
+    minWidth: 900,
+    minHeight: 600,
     show: false,
     autoHideMenuBar: true,
-    ...(process.platform === 'linux' ? { icon } : {}),
+    ...(process.platform === "linux" ? { icon } : {}),
     webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
+      preload: join(__dirname, "../preload/index.js"),
       sandbox: false
     }
-  })
+  });
 
-  mainWindow.on('ready-to-show', () => {
-    mainWindow.show()
-  })
+  mainWindow.on("ready-to-show", () => {
+    mainWindow?.show();
+  });
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url)
-    return { action: 'deny' }
-  })
+    shell.openExternal(details.url);
+    return { action: "deny" };
+  });
 
-  // HMR for renderer base on electron-vite cli.
-  // Load the remote URL for development or the local html file for production.
-  if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
-    mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
+  if (is.dev && process.env["ELECTRON_RENDERER_URL"]) {
+    mainWindow.loadURL(process.env["ELECTRON_RENDERER_URL"]);
   } else {
-    mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+    mainWindow.loadFile(join(__dirname, "../renderer/index.html"));
   }
 }
 
-// This method will be called when Electron has finished
-// initialization and is ready to create browser windows.
-// Some APIs can only be used after this event occurs.
+function startBridge(): void {
+  const settings = readSettings();
+  bridge = new PythonBridge({
+    pythonBin: process.env.AGENT_PYTHON ?? "python",
+    repoRoot: resolve(app.getAppPath(), ".."),
+    dbPath: join(app.getPath("userData"), "sessions.db"),
+    apiKey: settings.apiKey,
+    baseUrl: settings.baseUrl,
+    model: settings.model,
+    onEvent: (event: AgentEvent) => {
+      if (event.type === "ready") {
+        bridge?.send({
+          id: randomUUID(),
+          type: "settings.update",
+          model: readSettings().model,
+          max_steps: 8
+        });
+      }
+      mainWindow?.webContents.send("agent:event", event);
+    },
+    onError: (message: string) => {
+      mainWindow?.webContents.send("agent:event", { type: "error", message });
+    }
+  });
+  bridge.start();
+}
+
+function stopBridge(): void {
+  bridge?.stop();
+  bridge = null;
+}
+
 app.whenReady().then(() => {
-  // Set app user model id for windows
-  electronApp.setAppUserModelId('com.electron')
+  electronApp.setAppUserModelId("com.studyspace.agent");
 
-  // Default open or close DevTools by F12 in development
-  // and ignore CommandOrControl + R in production.
-  // see https://github.com/alex8088/electron-toolkit/tree/master/packages/utils
-  app.on('browser-window-created', (_, window) => {
-    optimizer.watchWindowShortcuts(window)
-  })
+  app.on("browser-window-created", (_, window) => {
+    optimizer.watchWindowShortcuts(window);
+  });
 
-  // IPC test
-  ipcMain.on('ping', () => console.log('pong'))
+  ipcMain.on("agent:send", (_event, request: AgentRequest) => {
+    bridge?.send(request);
+  });
 
-  createWindow()
+  ipcMain.handle("settings:get", () => readSettings());
 
-  app.on('activate', function () {
-    // On macOS it's common to re-create a window in the app when the
-    // dock icon is clicked and there are no other windows open.
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
-  })
-})
+  ipcMain.handle("settings:set", (_event, settings: Settings) => {
+    const previous = readSettings();
+    writeSettings(settings);
+    const needsRestart =
+      previous.apiKey !== settings.apiKey || previous.baseUrl !== settings.baseUrl;
+    if (needsRestart) {
+      stopBridge();
+      startBridge();
+    } else {
+      bridge?.send({
+        id: randomUUID(),
+        type: "settings.update",
+        model: settings.model,
+        max_steps: 8
+      });
+    }
+  });
 
-// Quit when all windows are closed, except on macOS. There, it's common
-// for applications and their menu bar to stay active until the user quits
-// explicitly with Cmd + Q.
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit()
+  createWindow();
+  startBridge();
+
+  app.on("activate", function () {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") {
+    app.quit();
   }
-})
+});
 
-// In this file you can include the rest of your app's specific main process
-// code. You can also put them in separate files and require them here.
+app.on("before-quit", () => {
+  stopBridge();
+});
