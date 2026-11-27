@@ -3,3 +3,8 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .venv/
+desktop/node_modules/
+desktop/out/
+desktop/dist/
+*.db
+*.db-journal
