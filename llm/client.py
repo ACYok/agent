@@ -32,15 +32,67 @@ Authorization: Bearer {api_key}
 """
 
 import json
-from typing import Protocol
+from dataclasses import dataclass
+from typing import Iterable, Iterator, Protocol
 
 from openai import OpenAI
 
 from core.types import LLMResponse, Message, ToolCall
 
 
+@dataclass
+class StreamDelta:
+    text: str
+
+
+@dataclass
+class StreamDone:
+    response: LLMResponse
+
+
 class LLMClient(Protocol):
     def complete(self, messages: list[Message], tools: list[dict]) -> LLMResponse: ...
+
+    def complete_stream(
+        self, messages: list[Message], tools: list[dict]
+    ) -> Iterator[StreamDelta | StreamDone]: ...
+
+
+def iter_completion_events(
+    chunks: Iterable,
+) -> Iterator[StreamDelta | StreamDone]:
+    text_parts: list[str] = []
+    tool_parts: dict[int, dict] = {}
+    for chunk in chunks:
+        if not chunk.choices:
+            continue
+        delta = chunk.choices[0].delta
+        content = getattr(delta, "content", None)
+        if content:
+            text_parts.append(content)
+            yield StreamDelta(content)
+        for raw in getattr(delta, "tool_calls", None) or []:
+            index = getattr(raw, "index", 0)
+            part = tool_parts.setdefault(index, {"id": "", "name": "", "arguments": ""})
+            if getattr(raw, "id", None):
+                part["id"] = raw.id
+            function = getattr(raw, "function", None)
+            if function is not None:
+                if getattr(function, "name", None):
+                    part["name"] = function.name
+                if getattr(function, "arguments", None):
+                    part["arguments"] += function.arguments
+    calls: list[ToolCall] = []
+    for index in sorted(tool_parts):
+        part = tool_parts[index]
+        try:
+            arguments = json.loads(part["arguments"] or "{}")
+        except json.JSONDecodeError:
+            arguments = {}
+        calls.append(ToolCall(id=part["id"], name=part["name"], arguments=arguments))
+    yield StreamDone(
+        LLMResponse(text="".join(text_parts) if text_parts else None, tool_calls=calls)
+    )
 
 
 def to_wire_messages(messages: list[Message]) -> list[dict]:
@@ -101,3 +153,14 @@ class OpenAICompatClient:
         )
         message = completion.choices[0].message
         return parse_message(message.content, message.tool_calls)
+
+    def complete_stream(
+        self, messages: list[Message], tools: list[dict]
+    ) -> Iterator[StreamDelta | StreamDone]:
+        stream = self._client.chat.completions.create(
+            model=self.model,
+            messages=to_wire_messages(messages),
+            tools=tools or None,
+            stream=True,
+        )
+        yield from iter_completion_events(stream)
