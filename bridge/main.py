@@ -58,13 +58,21 @@ def main() -> None:
         except ValueError as exc:
             writer.send({"type": "error", "message": f"无法解析的请求: {exc}"})
             continue
-        kind = request.get("type")
-        if kind == "turn.start":
-            service.start_turn(request)
-        elif kind == "turn.cancel":
-            service.cancel(request.get("session_id", ""))
-        else:
-            service.handle(request)
+        if not isinstance(request, dict):
+            writer.send(
+                {"type": "error", "message": "无法解析的请求：必须是 JSON 对象"}
+            )
+            continue
+        try:
+            kind = request.get("type")
+            if kind == "turn.start":
+                service.start_turn(request)
+            elif kind == "turn.cancel":
+                service.cancel(request.get("session_id", ""))
+            else:
+                service.handle(request)
+        except Exception as exc:
+            writer.send({"type": "error", "message": f"请求处理失败: {exc}"})
 
 
 if __name__ == "__main__":

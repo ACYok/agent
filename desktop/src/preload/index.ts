@@ -15,7 +15,10 @@ const api = {
   },
   getSettings: (): Promise<Settings> => ipcRenderer.invoke("settings:get"),
   saveSettings: (settings: Settings): Promise<void> =>
-    ipcRenderer.invoke("settings:set", settings)
+    ipcRenderer.invoke("settings:set", settings),
+  notifyReady: (): void => {
+    ipcRenderer.send("renderer:ready");
+  }
 };
 
 if (process.contextIsolated) {

@@ -105,6 +105,10 @@ def test_concurrent_turn_rejected(tmp_path):
     service.wait_idle(timeout=2)
     errors = [e for e in events if e["type"] == "error"]
     assert any("已有对话" in e["message"] for e in errors)
+    assert any(
+        e["type"] == "turn.done" and e.get("stop_reason") == "rejected"
+        for e in events
+    )
 
 
 def test_llm_failure_emits_error(tmp_path):
@@ -113,3 +117,12 @@ def test_llm_failure_emits_error(tmp_path):
     service.start_turn({"id": "r1", "type": "turn.start", "session_id": session.id, "text": "嗨"})
     service.wait_idle(timeout=2)
     assert any(e["type"] == "error" for e in events)
+
+
+def test_malformed_requests_do_not_crash(tmp_path):
+    service, events = _service(tmp_path, ScriptedLLM([]))
+    service.handle([1, 2])  # type: ignore[arg-type]
+    service.handle({"id": "r2", "type": "session.delete"})
+    service.handle({"id": "r3", "type": "settings.update", "max_steps": "abc"})
+    service.start_turn({"id": "r4", "type": "turn.start", "text": "hi"})
+    assert len([e for e in events if e["type"] == "error"]) >= 4

@@ -50,6 +50,7 @@ export type AgentEvent =
 export interface DesktopApi {
   send(request: AgentRequest): void;
   onEvent(callback: (event: AgentEvent) => void): () => void;
+  notifyReady(): void;
   getSettings(): Promise<Settings>;
   saveSettings(settings: Settings): Promise<void>;
 }

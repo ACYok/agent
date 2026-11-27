@@ -49,6 +49,12 @@ export class PythonBridge {
       console.error("[python]", chunk);
     });
 
+    child.stdin.on("error", (error) => {
+      if (this.child === child) {
+        this.options.onError(`与 Python 通信失败: ${error.message}`);
+      }
+    });
+
     child.on("error", (error) => {
       if (this.child === child) {
         this.options.onError(`Python 启动失败: ${error.message}`);
@@ -64,7 +70,16 @@ export class PythonBridge {
   }
 
   send(request: AgentRequest): void {
-    this.child?.stdin.write(`${JSON.stringify(request)}\n`);
+    const child = this.child;
+    if (!child || child.killed) {
+      this.options.onError("Python 进程不可用，请检查设置或重启应用");
+      return;
+    }
+    try {
+      child.stdin.write(`${JSON.stringify(request)}\n`);
+    } catch (error) {
+      this.options.onError(`发送请求失败: ${String(error)}`);
+    }
   }
 
   stop(): void {

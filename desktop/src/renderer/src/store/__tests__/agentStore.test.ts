@@ -10,6 +10,7 @@ function reset() {
     isStreaming: false,
     settings: null,
     error: null,
+    pendingTurn: null,
   });
 }
 
@@ -66,5 +67,20 @@ describe("agentStore.applyEvent", () => {
     expect(state.sessions).toHaveLength(1);
     expect(state.activeSessionId).toBe("s1");
     expect(state.messages[0]).toMatchObject({ role: "user", content: "嗨" });
+  });
+
+  it("recovers from a rejected turn and removes the optimistic message", () => {
+    useAgentStore.setState({ activeSessionId: "s1", isStreaming: false, messages: [] });
+    useAgentStore.getState().sendTurn("你好");
+    const pending = useAgentStore.getState().pendingTurn;
+    expect(pending).not.toBeNull();
+    expect(useAgentStore.getState().messages).toHaveLength(1);
+    useAgentStore.getState().applyEvent({
+      type: "error", id: pending!.requestId, message: "已有对话在进行中",
+    } as never);
+    const state = useAgentStore.getState();
+    expect(state.isStreaming).toBe(false);
+    expect(state.messages).toHaveLength(0);
+    expect(state.pendingTurn).toBeNull();
   });
 });

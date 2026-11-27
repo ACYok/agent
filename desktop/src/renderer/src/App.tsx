@@ -29,6 +29,7 @@ export default function App() {
     const unsubscribe = api?.onEvent((event) =>
       useAgentStore.getState().applyEvent(event)
     );
+    api?.notifyReady();
     void useAgentStore.getState().loadSettings();
     useAgentStore.getState().refreshSessions();
     return () => unsubscribe?.();

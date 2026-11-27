@@ -5,10 +5,21 @@ import { electronApp, optimizer, is } from "@electron-toolkit/utils";
 import icon from "../../resources/icon.png?asset";
 import { PythonBridge } from "./python-bridge";
 import { readSettings, writeSettings } from "./settings";
+import { PendingEvents } from "../shared/pending-events";
+import { isAllowedNavigation, isExternalHttpUrl } from "./navigation";
 import type { AgentEvent, AgentRequest, Settings } from "../shared/protocol";
 
 let mainWindow: BrowserWindow | null = null;
 let bridge: PythonBridge | null = null;
+const pendingEvents = new PendingEvents<AgentEvent>();
+
+function deliverEvent(event: AgentEvent): void {
+  if (pendingEvents.isReady) {
+    mainWindow?.webContents.send("agent:event", event);
+  } else {
+    pendingEvents.push(event);
+  }
+}
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
@@ -30,8 +41,20 @@ function createWindow(): void {
   });
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url);
+    if (isExternalHttpUrl(details.url)) {
+      shell.openExternal(details.url);
+    }
     return { action: "deny" };
+  });
+
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    const devUrl = is.dev ? process.env["ELECTRON_RENDERER_URL"] : undefined;
+    if (!isAllowedNavigation(url, devUrl)) {
+      event.preventDefault();
+      if (isExternalHttpUrl(url)) {
+        shell.openExternal(url);
+      }
+    }
   });
 
   if (is.dev && process.env["ELECTRON_RENDERER_URL"]) {
@@ -59,10 +82,10 @@ function startBridge(): void {
           max_steps: 8
         });
       }
-      mainWindow?.webContents.send("agent:event", event);
+      deliverEvent(event);
     },
     onError: (message: string) => {
-      mainWindow?.webContents.send("agent:event", { type: "error", message });
+      deliverEvent({ type: "error", message });
     }
   });
   bridge.start();
@@ -82,6 +105,12 @@ app.whenReady().then(() => {
 
   ipcMain.on("agent:send", (_event, request: AgentRequest) => {
     bridge?.send(request);
+  });
+
+  ipcMain.on("renderer:ready", () => {
+    for (const event of pendingEvents.markReady()) {
+      mainWindow?.webContents.send("agent:event", event);
+    }
   });
 
   ipcMain.handle("settings:get", () => readSettings());

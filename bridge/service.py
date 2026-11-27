@@ -47,6 +47,21 @@ class BridgeService:
         self._thread: threading.Thread | None = None
 
     def handle(self, request: dict) -> None:
+        if not isinstance(request, dict):
+            self.emit({"type": "error", "message": "请求格式无效：必须是 JSON 对象"})
+            return
+        try:
+            self._handle(request)
+        except Exception as exc:
+            self.emit(
+                {
+                    "type": "error",
+                    "id": request.get("id"),
+                    "message": f"请求处理失败: {exc}",
+                }
+            )
+
+    def _handle(self, request: dict) -> None:
         kind = request.get("type")
         if kind == "session.create":
             session = self.store.create(request.get("workspace", ""))
@@ -98,6 +113,15 @@ class BridgeService:
             )
 
     def start_turn(self, request: dict) -> None:
+        if not isinstance(request, dict) or not request.get("session_id"):
+            self.emit(
+                {
+                    "type": "error",
+                    "id": request.get("id") if isinstance(request, dict) else None,
+                    "message": "turn.start 缺少 session_id",
+                }
+            )
+            return
         with self._lock:
             if self._active is not None:
                 self.emit(
@@ -105,6 +129,14 @@ class BridgeService:
                         "type": "error",
                         "id": request.get("id"),
                         "message": "已有对话在进行中，请等待完成或先停止",
+                    }
+                )
+                self.emit(
+                    {
+                        "type": "turn.done",
+                        "session_id": request["session_id"],
+                        "stop_reason": "rejected",
+                        "steps": 0,
                     }
                 )
                 return

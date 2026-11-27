@@ -8,6 +8,12 @@ import type {
   Settings
 } from "../../../shared/protocol";
 
+interface PendingTurn {
+  requestId: string;
+  sessionId: string;
+  messageId: string;
+}
+
 interface AgentState {
   sessions: SessionMeta[];
   activeSessionId: string | null;
@@ -16,6 +22,7 @@ interface AgentState {
   isStreaming: boolean;
   settings: Settings | null;
   error: string | null;
+  pendingTurn: PendingTurn | null;
   applyEvent: (event: AgentEvent) => void;
   sendTurn: (text: string) => void;
   cancelTurn: () => void;
@@ -51,6 +58,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   isStreaming: false,
   settings: null,
   error: null,
+  pendingTurn: null,
 
   applyEvent: (event) => {
     const state = get();
@@ -85,7 +93,8 @@ export const useAgentStore = create<AgentState>((set, get) => ({
           activeSessionId: event.session.id,
           messages,
           streamingText: "",
-          isStreaming: false
+          isStreaming: false,
+          pendingTurn: null
         });
         break;
       }
@@ -114,7 +123,10 @@ export const useAgentStore = create<AgentState>((set, get) => ({
                 interrupted: event.interrupted
               }
             ],
-            streamingText: ""
+            streamingText: "",
+            ...(state.pendingTurn?.sessionId === event.session_id
+              ? { pendingTurn: null }
+              : {})
           });
           get().refreshSessions();
         }
@@ -123,15 +135,31 @@ export const useAgentStore = create<AgentState>((set, get) => ({
         if (event.session_id === state.activeSessionId) {
           set({
             isStreaming: false,
+            ...(state.pendingTurn?.sessionId === event.session_id
+              ? { pendingTurn: null }
+              : {}),
             ...(event.stop_reason === "error"
               ? { error: "对话失败，请检查设置或重试" }
               : {})
           });
         }
         break;
-      case "error":
-        set({ error: event.message });
+      case "error": {
+        const pending = state.pendingTurn;
+        if (pending && event.id === pending.requestId) {
+          set({
+            messages: state.messages.filter(
+              (message) => message.id !== pending.messageId
+            ),
+            isStreaming: false,
+            pendingTurn: null,
+            error: event.message
+          });
+        } else {
+          set({ error: event.message });
+        }
         break;
+      }
     }
   },
 
@@ -141,17 +169,24 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     if (!trimmed || !state.activeSessionId || state.isStreaming) {
       return;
     }
+    const messageId = newId();
+    const requestId = newId();
     set({
       messages: [
         ...state.messages,
-        { id: newId(), role: "user", content: trimmed }
+        { id: messageId, role: "user", content: trimmed }
       ],
       streamingText: "",
       isStreaming: true,
-      error: null
+      error: null,
+      pendingTurn: {
+        requestId,
+        sessionId: state.activeSessionId,
+        messageId
+      }
     });
     send({
-      id: newId(),
+      id: requestId,
       type: "turn.start",
       session_id: state.activeSessionId,
       text: trimmed
