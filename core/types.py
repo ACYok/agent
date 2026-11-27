@@ -17,6 +17,7 @@ class Message:
     content: str | None = None
     tool_calls: list[ToolCall] = field(default_factory=list)
     tool_call_id: str | None = None
+    interrupted: bool = False
 
 
 @dataclass
@@ -29,4 +30,4 @@ class LLMResponse:
 class AgentResult:
     text: str
     steps: int
-    stop_reason: Literal["completed", "max_steps"]
+    stop_reason: Literal["completed", "max_steps", "cancelled"]

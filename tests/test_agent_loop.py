@@ -1,6 +1,7 @@
 from context.conversation import Conversation
 from core.agent import Agent
 from core.types import LLMResponse, ToolCall
+from llm.client import StreamDone
 from tools.builtin import create_builtin_registry
 from tools.registry import Tool, ToolRegistry
 
@@ -13,6 +14,9 @@ class FakeLLM:
     def complete(self, messages, tools):
         self.calls.append(list(messages))
         return self._responses.pop(0)
+
+    def complete_stream(self, messages, tools):
+        yield StreamDone(self.complete(messages, tools))
 
 
 def _agent(responses, max_steps=8, on_event=None):

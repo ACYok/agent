@@ -1,8 +1,8 @@
 from typing import Callable
 
-from context.conversation import Conversation
-from core.types import AgentResult, Message
-from llm.client import LLMClient
+from context.conversation import Conversation, trim_messages
+from core.types import AgentResult
+from llm.client import LLMClient, StreamDelta
 from tools.registry import ToolRegistry
 
 
@@ -25,14 +25,31 @@ class Agent:
         if self.on_event is not None:
             self.on_event(event)
 
-    def run(self, user_input: str, conversation: Conversation) -> AgentResult:
+    def run(
+        self,
+        user_input: str,
+        conversation: Conversation,
+        on_delta: Callable[[str], None] | None = None,
+        should_cancel: Callable[[], bool] | None = None,
+    ) -> AgentResult:
         conversation.add_user(user_input)
         for step in range(1, self.max_steps + 1):
-            messages = [
-                Message(role="system", content=self.system_prompt),
-                *conversation.messages,
-            ]
-            response = self.llm.complete(messages, self.tools.specs())
+            messages = trim_messages(self.system_prompt, conversation.messages)
+            text_parts: list[str] = []
+            response = None
+            for event in self.llm.complete_stream(messages, self.tools.specs()):
+                if isinstance(event, StreamDelta):
+                    text_parts.append(event.text)
+                    if on_delta is not None:
+                        on_delta(event.text)
+                else:
+                    response = event.response
+                if should_cancel is not None and should_cancel():
+                    partial = "".join(text_parts)
+                    conversation.add_assistant(partial, interrupted=True)
+                    return AgentResult(partial, step, "cancelled")
+            if response is None:
+                raise RuntimeError("模型没有返回完整结果")
             if not response.tool_calls:
                 conversation.add_assistant(response.text or "")
                 return AgentResult(response.text or "", step, "completed")
