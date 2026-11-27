@@ -1,0 +1,36 @@
+import type { ChatMessage } from "../../../shared/protocol";
+import { Markdown } from "./Markdown";
+
+interface Props {
+  messages: ChatMessage[];
+  streamingText: string;
+}
+
+export function MessageList({ messages, streamingText }: Props) {
+  return (
+    <div className="mx-auto max-w-3xl space-y-6 px-6 py-8">
+      {messages.map((message) =>
+        message.role === "user" ? (
+          <div key={message.id} className="flex justify-end">
+            <div className="max-w-[80%] whitespace-pre-wrap rounded-xl bg-[#eff4ff] px-4 py-2.5 text-[15px] leading-7 text-gray-800">
+              {message.content}
+            </div>
+          </div>
+        ) : (
+          <div key={message.id}>
+            <Markdown content={message.content} />
+            {message.interrupted && (
+              <p className="mt-1 text-xs text-gray-400">（已停止）</p>
+            )}
+          </div>
+        )
+      )}
+      {streamingText && (
+        <div>
+          <Markdown content={streamingText} />
+          <span className="inline-block h-4 w-2 animate-pulse bg-[#4d6bfe]" />
+        </div>
+      )}
+    </div>
+  );
+}
