@@ -1,3 +1,5 @@
+import os
+import signal
 import subprocess
 from functools import partial
 
@@ -17,21 +19,46 @@ def _decode(data: bytes) -> str:
     return data.decode("utf-8", errors="replace")
 
 
-def run_command(root: str, command: str, timeout: float = TIMEOUT_SECONDS) -> str:
-    try:
-        completed = subprocess.run(
-            command,
-            shell=True,
-            cwd=root,
+def _kill_tree(process: subprocess.Popen) -> None:
+    if os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/PID", str(process.pid), "/T", "/F"],
             capture_output=True,
-            timeout=timeout,
         )
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+
+def run_command(root: str, command: str, timeout: float = TIMEOUT_SECONDS) -> str:
+    options: dict = {}
+    if os.name == "nt":
+        options["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        options["start_new_session"] = True
+    process = subprocess.Popen(
+        command,
+        shell=True,
+        cwd=root,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        **options,
+    )
+    try:
+        stdout, stderr = process.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
+        _kill_tree(process)
+        try:
+            process.communicate(timeout=2)
+        except subprocess.TimeoutExpired:
+            pass
         return f"命令超时（{timeout:g} 秒）"
-    output = _decode(completed.stdout) + _decode(completed.stderr)
+    output = _decode(stdout) + _decode(stderr)
     if len(output) > OUTPUT_LIMIT:
         output = output[:OUTPUT_LIMIT] + TRUNCATED
-    return f"退出码: {completed.returncode}\n{output}"
+    return f"退出码: {process.returncode}\n{output}"
 
 
 def create_shell_tools(root: str) -> list[Tool]:

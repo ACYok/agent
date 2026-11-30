@@ -61,6 +61,22 @@ function send(request: AgentRequest): void {
   desktopApi()?.send(request);
 }
 
+function updateLastToolCard(
+  messages: ChatMessage[],
+  callId: string,
+  patch: Partial<ChatMessage>
+): ChatMessage[] {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message.role === "tool" && message.callId === callId) {
+      const next = [...messages];
+      next[index] = { ...message, ...patch };
+      return next;
+    }
+  }
+  return messages;
+}
+
 export const useAgentStore = create<AgentState>((set, get) => ({
   sessions: [],
   activeSessionId: null,
@@ -106,7 +122,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
             for (const call of stored.tool_calls ?? []) {
               toolCardIndex.set(call.id, messages.length);
               messages.push({
-                id: call.id,
+                id: newId(),
                 role: "tool",
                 content: "",
                 callId: call.id,
@@ -201,7 +217,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
             messages: [
               ...state.messages,
               {
-                id: event.call_id,
+                id: newId(),
                 role: "tool",
                 content: "",
                 callId: event.call_id,
@@ -216,11 +232,9 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       case "approval.request":
         if (event.session_id === state.activeSessionId) {
           set({
-            messages: state.messages.map((message) =>
-              message.role === "tool" && message.callId === event.call_id
-                ? { ...message, status: "awaiting_approval" as ToolRunStatus }
-                : message
-            ),
+            messages: updateLastToolCard(state.messages, event.call_id, {
+              status: "awaiting_approval"
+            }),
             pendingApproval: {
               id: event.id,
               callId: event.call_id,
@@ -234,15 +248,10 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       case "tool.result":
         if (event.session_id === state.activeSessionId) {
           set({
-            messages: state.messages.map((message) =>
-              message.role === "tool" && message.callId === event.call_id
-                ? {
-                    ...message,
-                    status: event.status as ToolRunStatus,
-                    output: event.output
-                  }
-                : message
-            ),
+            messages: updateLastToolCard(state.messages, event.call_id, {
+              status: event.status as ToolRunStatus,
+              output: event.output
+            }),
             ...(state.pendingApproval?.callId === event.call_id
               ? { pendingApproval: null }
               : {})

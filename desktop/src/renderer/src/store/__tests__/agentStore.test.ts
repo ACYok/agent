@@ -131,4 +131,29 @@ describe("agentStore.applyEvent", () => {
     } as never);
     expect(useAgentStore.getState().error).toBe("该会话没有工作区，请新建会话");
   });
+
+  it("gives each tool call its own card even when call ids repeat", () => {
+    useAgentStore.setState({ activeSessionId: "s1", messages: [], pendingApproval: null });
+    const events = useAgentStore.getState();
+    events.applyEvent({
+      type: "tool.started", session_id: "s1", call_id: "c1",
+      name: "read_file", arguments: { path: "a" },
+    } as never);
+    events.applyEvent({
+      type: "tool.result", session_id: "s1", call_id: "c1",
+      name: "read_file", status: "ok", output: "one",
+    } as never);
+    events.applyEvent({
+      type: "tool.started", session_id: "s1", call_id: "c1",
+      name: "read_file", arguments: { path: "b" },
+    } as never);
+    events.applyEvent({
+      type: "tool.result", session_id: "s1", call_id: "c1",
+      name: "read_file", status: "error", output: "two",
+    } as never);
+    const tools = useAgentStore.getState().messages.filter((m) => m.role === "tool");
+    expect(tools).toHaveLength(2);
+    expect(tools[0].status).toBe("ok");
+    expect(tools[1].status).toBe("error");
+  });
 });

@@ -142,3 +142,73 @@ def test_cancel_while_awaiting_approval_denies(tmp_path):
     results = [e for e in events if e["type"] == "tool.result"]
     assert results[0]["status"] == "denied"
     assert not (workspace / "a.txt").exists()
+
+
+def test_tool_messages_are_persisted(tmp_path):
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    (workspace / "a.txt").write_text("hello", encoding="utf-8")
+    call = ToolCall(id="c1", name="read_file", arguments={"path": "a.txt"})
+    service, events, session = _service(tmp_path, workspace, ToolLLM(call))
+    service.start_turn({"id": "r1", "type": "turn.start", "session_id": session.id, "text": "读"})
+    service.wait_idle(timeout=2)
+    _, messages = service.store.load(session.id)
+    assert [m.role for m in messages] == ["user", "assistant", "tool", "assistant"]
+    assert messages[1].tool_calls[0].id == "c1"
+    assert messages[2].tool_call_id == "c1"
+    assert messages[2].content == "hello"
+
+
+def test_session_allow_is_scoped_to_session(tmp_path):
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+
+    class TwoWritesLLM:
+        model = "deepseek-chat"
+
+        def __init__(self):
+            self.step = 0
+
+        def complete_stream(self, messages, tools):
+            if self.step % 2 == 0:
+                self.step += 1
+                yield StreamDone(
+                    LLMResponse(
+                        None,
+                        [ToolCall(id=f"c{self.step}", name="write_file",
+                                  arguments={"path": "a.txt", "content": "x"})],
+                    )
+                )
+            else:
+                self.step += 1
+                yield StreamDone(LLMResponse("done", []))
+
+    service, events, session = _service(tmp_path, workspace, TwoWritesLLM())
+    other = service.store.create(str(workspace))
+
+    def wait_requests(count):
+        for _ in range(50):
+            requests = [e for e in events if e["type"] == "approval.request"]
+            if len(requests) >= count:
+                return requests
+            threading.Event().wait(0.05)
+        return [e for e in events if e["type"] == "approval.request"]
+
+    service.start_turn({"id": "r1", "type": "turn.start", "session_id": session.id, "text": "写"})
+    requests = wait_requests(1)
+    service.respond_approval({"id": requests[0]["id"], "decision": "allow_session"})
+    service.wait_idle(timeout=2)
+
+    service.start_turn({"id": "r2", "type": "turn.start", "session_id": other.id, "text": "写"})
+    requests = wait_requests(2)
+    assert len(requests) == 2
+    service.respond_approval({"id": requests[1]["id"], "decision": "deny"})
+    service.wait_idle(timeout=2)
+
+
+def test_write_preview_contains_content(tmp_path):
+    service, events, session = _service(
+        tmp_path, tmp_path, ToolLLM(ToolCall(id="c1", name="read_file", arguments={"path": "a"}))
+    )
+    preview = service._preview("write_file", {"path": "a.txt", "content": "秘密内容"})
+    assert "秘密内容" in preview

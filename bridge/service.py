@@ -59,8 +59,8 @@ class BridgeService:
         self._active: threading.Event | None = None
         self._active_session: str | None = None
         self._thread: threading.Thread | None = None
-        self._approval_allowed: set[str] = set()
-        self._allowed_commands: set[str] = set()
+        self._approval_allowed: set[tuple[str, str]] = set()
+        self._allowed_commands: set[tuple[str, str]] = set()
         self._pending_approvals: dict[str, _PendingApproval] = {}
 
     def handle(self, request: dict) -> None:
@@ -201,8 +201,13 @@ class BridgeService:
         if name == "run_command":
             return str(arguments.get("command", ""))
         if name == "write_file":
-            content = arguments.get("content", "")
-            return f"{arguments.get('path', '')}（{len(content)} 字符）"
+            content = str(arguments.get("content", ""))
+            snippet = content[:2000]
+            suffix = "…" if len(content) > 2000 else ""
+            return (
+                f"{arguments.get('path', '')}（{len(content)} 字符）\n"
+                f"{snippet}{suffix}"
+            )
         if name == "edit_file":
             old = str(arguments.get("old_string", ""))[:500]
             new = str(arguments.get("new_string", ""))[:500]
@@ -216,11 +221,15 @@ class BridgeService:
         arguments = call.arguments
         if name in AUTO_APPROVED:
             return True
-        if name in SESSION_ALLOWED_TOOLS and name in self._approval_allowed:
+        if name in SESSION_ALLOWED_TOOLS and (
+            session_id,
+            name,
+        ) in self._approval_allowed:
             return True
         if (
             name == "run_command"
-            and arguments.get("command") in self._allowed_commands
+            and (session_id, str(arguments.get("command", "")))
+            in self._allowed_commands
         ):
             return True
         request_id = uuid.uuid4().hex
@@ -248,9 +257,11 @@ class BridgeService:
         decision = pending.decision or "deny"
         if decision == "allow_session":
             if name in SESSION_ALLOWED_TOOLS:
-                self._approval_allowed.add(name)
+                self._approval_allowed.add((session_id, name))
             elif name == "run_command":
-                self._allowed_commands.add(str(arguments.get("command", "")))
+                self._allowed_commands.add(
+                    (session_id, str(arguments.get("command", "")))
+                )
             return True
         return decision == "allow_once"
 
@@ -326,10 +337,8 @@ class BridgeService:
             )
             steps = result.steps
             interrupted = result.stop_reason == "cancelled"
-            self.store.append(
-                session_id,
-                Message(role="assistant", content=result.text, interrupted=interrupted),
-            )
+            for message in conversation.messages[len(history) + 1 :]:
+                self.store.append(session_id, message)
             self.emit(
                 {
                     "type": "assistant.done",

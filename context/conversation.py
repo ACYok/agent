@@ -31,17 +31,36 @@ class Conversation:
         )
 
 
+def _message_size(message: Message) -> int:
+    return len(message.content or "") + 20
+
+
+def _group_messages(messages: list[Message]) -> list[list[Message]]:
+    groups: list[list[Message]] = []
+    index = 0
+    while index < len(messages):
+        message = messages[index]
+        group = [message]
+        index += 1
+        if message.role == "assistant" and message.tool_calls:
+            while index < len(messages) and messages[index].role == "tool":
+                group.append(messages[index])
+                index += 1
+        groups.append(group)
+    return groups
+
+
 def trim_messages(
     system_prompt: str, messages: list[Message], max_chars: int = 60000
 ) -> list[Message]:
     budget = max_chars - len(system_prompt)
     kept: list[Message] = []
     total = 0
-    for message in reversed(messages):
-        size = len(message.content or "") + 20
+    for group in reversed(_group_messages(messages)):
+        size = sum(_message_size(message) for message in group)
         if kept and total + size > budget:
             break
-        kept.append(message)
+        kept.extend(group)
         total += size
     kept.reverse()
     return [Message(role="system", content=system_prompt), *kept]

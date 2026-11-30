@@ -1,6 +1,6 @@
 from context.conversation import Conversation
 from core.agent import Agent
-from core.types import LLMResponse, ToolCall
+from core.types import LLMResponse, Message, ToolCall
 from llm.client import StreamDelta, StreamDone
 from tools.builtin import create_builtin_registry
 
@@ -81,3 +81,25 @@ def test_long_history_is_trimmed_before_request():
     assert sent[0].role == "system"
     assert sent[-1].content == "最后的问题"
     assert len(sent) < 81
+
+
+def test_trim_never_orphans_tool_messages():
+    from context.conversation import trim_messages
+
+    messages = [
+        Message(role="user", content="q1"),
+        Message(
+            role="assistant",
+            content="a" * 30_000,
+            tool_calls=[ToolCall(id="c1", name="read_file", arguments={})],
+        ),
+        Message(role="tool", content="x" * 40_000, tool_call_id="c1"),
+        Message(role="user", content="q2"),
+    ]
+    trimmed = trim_messages("系统", messages)
+    for index, message in enumerate(trimmed):
+        if message.role == "tool":
+            assert any(
+                prior.role == "assistant" and prior.tool_calls
+                for prior in trimmed[:index]
+            )
