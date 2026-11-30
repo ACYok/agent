@@ -5,13 +5,22 @@ import type {
   ChatMessage,
   DesktopApi,
   SessionMeta,
-  Settings
+  Settings,
+  ToolRunStatus
 } from "../../../shared/protocol";
 
 interface PendingTurn {
   requestId: string;
   sessionId: string;
   messageId: string;
+}
+
+interface PendingApproval {
+  id: string;
+  callId: string;
+  tool: string;
+  arguments: Record<string, unknown>;
+  preview: string;
 }
 
 interface AgentState {
@@ -23,10 +32,12 @@ interface AgentState {
   settings: Settings | null;
   error: string | null;
   pendingTurn: PendingTurn | null;
+  pendingApproval: PendingApproval | null;
   applyEvent: (event: AgentEvent) => void;
   sendTurn: (text: string) => void;
   cancelTurn: () => void;
-  newSession: () => void;
+  respondApproval: (decision: "allow_once" | "allow_session" | "deny") => void;
+  newSession: (workspace: string) => void;
   loadSession: (id: string) => void;
   deleteSession: (id: string) => void;
   refreshSessions: () => void;
@@ -59,6 +70,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   settings: null,
   error: null,
   pendingTurn: null,
+  pendingApproval: null,
 
   applyEvent: (event) => {
     const state = get();
@@ -81,14 +93,66 @@ export const useAgentStore = create<AgentState>((set, get) => ({
         set({ sessions: event.sessions });
         break;
       case "session.load.result": {
-        const messages: ChatMessage[] = event.messages
-          .filter((message) => message.role === "user" || message.role === "assistant")
-          .map((message) => ({
-            id: newId(),
-            role: message.role as "user" | "assistant",
-            content: message.content ?? "",
-            interrupted: message.interrupted ?? false
-          }));
+        const messages: ChatMessage[] = [];
+        const toolCardIndex = new Map<string, number>();
+        for (const stored of event.messages) {
+          if (stored.role === "assistant") {
+            messages.push({
+              id: newId(),
+              role: "assistant",
+              content: stored.content ?? "",
+              interrupted: stored.interrupted ?? false
+            });
+            for (const call of stored.tool_calls ?? []) {
+              toolCardIndex.set(call.id, messages.length);
+              messages.push({
+                id: call.id,
+                role: "tool",
+                content: "",
+                callId: call.id,
+                name: call.name,
+                arguments: call.arguments,
+                status: "ok"
+              });
+            }
+          } else if (stored.role === "tool") {
+            const content = stored.content ?? "";
+            const status: ToolRunStatus = content.startsWith("用户拒绝")
+              ? "denied"
+              : content.startsWith("本轮已取消")
+                ? "cancelled"
+                : content.startsWith("工具执行出错")
+                  ? "error"
+                  : "ok";
+            const index = stored.tool_call_id
+              ? toolCardIndex.get(stored.tool_call_id)
+              : undefined;
+            if (index !== undefined) {
+              messages[index] = {
+                ...messages[index],
+                status,
+                output: content
+              };
+            } else {
+              messages.push({
+                id: newId(),
+                role: "tool",
+                content: "",
+                callId: stored.tool_call_id ?? newId(),
+                name: "tool",
+                arguments: {},
+                status,
+                output: content
+              });
+            }
+          } else if (stored.role === "user") {
+            messages.push({
+              id: newId(),
+              role: "user",
+              content: stored.content ?? ""
+            });
+          }
+        }
         set({
           activeSessionId: event.session.id,
           messages,
@@ -131,10 +195,65 @@ export const useAgentStore = create<AgentState>((set, get) => ({
           get().refreshSessions();
         }
         break;
+      case "tool.started":
+        if (event.session_id === state.activeSessionId) {
+          set({
+            messages: [
+              ...state.messages,
+              {
+                id: event.call_id,
+                role: "tool",
+                content: "",
+                callId: event.call_id,
+                name: event.name,
+                arguments: event.arguments,
+                status: "running"
+              }
+            ]
+          });
+        }
+        break;
+      case "approval.request":
+        if (event.session_id === state.activeSessionId) {
+          set({
+            messages: state.messages.map((message) =>
+              message.role === "tool" && message.callId === event.call_id
+                ? { ...message, status: "awaiting_approval" as ToolRunStatus }
+                : message
+            ),
+            pendingApproval: {
+              id: event.id,
+              callId: event.call_id,
+              tool: event.tool,
+              arguments: event.arguments,
+              preview: event.preview
+            }
+          });
+        }
+        break;
+      case "tool.result":
+        if (event.session_id === state.activeSessionId) {
+          set({
+            messages: state.messages.map((message) =>
+              message.role === "tool" && message.callId === event.call_id
+                ? {
+                    ...message,
+                    status: event.status as ToolRunStatus,
+                    output: event.output
+                  }
+                : message
+            ),
+            ...(state.pendingApproval?.callId === event.call_id
+              ? { pendingApproval: null }
+              : {})
+          });
+        }
+        break;
       case "turn.done":
         if (event.session_id === state.activeSessionId) {
           set({
             isStreaming: false,
+            pendingApproval: null,
             ...(state.pendingTurn?.sessionId === event.session_id
               ? { pendingTurn: null }
               : {}),
@@ -153,10 +272,11 @@ export const useAgentStore = create<AgentState>((set, get) => ({
             ),
             isStreaming: false,
             pendingTurn: null,
+            pendingApproval: null,
             error: event.message
           });
         } else {
-          set({ error: event.message });
+          set({ error: event.message, pendingApproval: null });
         }
         break;
       }
@@ -200,8 +320,17 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     }
   },
 
-  newSession: () => {
-    send({ id: newId(), type: "session.create", workspace: "" });
+  respondApproval: (decision) => {
+    const pending = get().pendingApproval;
+    if (!pending) {
+      return;
+    }
+    send({ id: pending.id, type: "approval.response", decision });
+    set({ pendingApproval: null });
+  },
+
+  newSession: (workspace) => {
+    send({ id: newId(), type: "session.create", workspace });
   },
 
   loadSession: (id) => {

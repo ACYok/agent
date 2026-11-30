@@ -11,6 +11,7 @@ function reset() {
     settings: null,
     error: null,
     pendingTurn: null,
+    pendingApproval: null,
   });
 }
 
@@ -82,5 +83,41 @@ describe("agentStore.applyEvent", () => {
     expect(state.isStreaming).toBe(false);
     expect(state.messages).toHaveLength(0);
     expect(state.pendingTurn).toBeNull();
+  });
+
+  it("tracks tool cards through approval lifecycle", () => {
+    useAgentStore.setState({ activeSessionId: "s1", messages: [] });
+    useAgentStore.getState().applyEvent({
+      type: "tool.started", session_id: "s1", call_id: "c1",
+      name: "write_file", arguments: { path: "a.txt", content: "x" },
+    } as never);
+    useAgentStore.getState().applyEvent({
+      type: "approval.request", id: "a1", session_id: "s1", call_id: "c1",
+      tool: "write_file", arguments: { path: "a.txt", content: "x" }, preview: "写 a.txt",
+    } as never);
+    let card = useAgentStore.getState().messages.at(-1) as never as {
+      status: string;
+      output?: string;
+    };
+    expect(card.status).toBe("awaiting_approval");
+    expect(useAgentStore.getState().pendingApproval?.id).toBe("a1");
+
+    useAgentStore.getState().applyEvent({
+      type: "tool.result", session_id: "s1", call_id: "c1",
+      name: "write_file", status: "ok", output: "已写入 a.txt",
+    } as never);
+    card = useAgentStore.getState().messages.at(-1) as never as { status: string; output: string };
+    expect(card.status).toBe("ok");
+    expect(card.output).toBe("已写入 a.txt");
+    expect(useAgentStore.getState().pendingApproval).toBeNull();
+  });
+
+  it("filters tool events from other sessions", () => {
+    useAgentStore.setState({ activeSessionId: "s1", messages: [] });
+    useAgentStore.getState().applyEvent({
+      type: "tool.started", session_id: "s2", call_id: "c1",
+      name: "read_file", arguments: { path: "a.txt" },
+    } as never);
+    expect(useAgentStore.getState().messages).toHaveLength(0);
   });
 });

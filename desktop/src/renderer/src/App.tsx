@@ -53,7 +53,7 @@ export default function App() {
   const handleSend = (text: string): void => {
     if (!activeSessionId) {
       pendingRef.current = text;
-      useAgentStore.getState().newSession();
+      useAgentStore.getState().newSession(settings?.lastWorkspace ?? "");
       return;
     }
     useAgentStore.getState().sendTurn(text);
@@ -76,7 +76,9 @@ export default function App() {
             messages: [],
             streamingText: ""
           });
-          useAgentStore.getState().newSession();
+          useAgentStore
+            .getState()
+            .newSession(settings?.lastWorkspace ?? "");
         }}
         onOpenSettings={() => setSettingsOpen(true)}
         onDelete={(id) => useAgentStore.getState().deleteSession(id)}
