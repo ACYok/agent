@@ -1,7 +1,7 @@
 from typing import Callable
 
 from context.conversation import Conversation, trim_messages
-from core.types import AgentResult
+from core.types import AgentResult, ToolCall
 from llm.client import LLMClient, StreamDelta
 from tools.registry import ToolRegistry
 
@@ -31,6 +31,9 @@ class Agent:
         conversation: Conversation,
         on_delta: Callable[[str], None] | None = None,
         should_cancel: Callable[[], bool] | None = None,
+        approval: Callable[[ToolCall], bool] | None = None,
+        on_tool_start: Callable[[ToolCall], None] | None = None,
+        on_tool_result: Callable[[ToolCall, str, str], None] | None = None,
     ) -> AgentResult:
         conversation.add_user(user_input)
         for step in range(1, self.max_steps + 1):
@@ -54,11 +57,28 @@ class Agent:
                 conversation.add_assistant(response.text or "")
                 return AgentResult(response.text or "", step, "completed")
             conversation.add_assistant(response.text, tool_calls=response.tool_calls)
-            for call in response.tool_calls:
+            calls = response.tool_calls
+            for index, call in enumerate(calls):
+                if on_tool_start is not None:
+                    on_tool_start(call)
+                if should_cancel is not None and should_cancel():
+                    for position, remaining in enumerate(calls[index:]):
+                        if position > 0 and on_tool_start is not None:
+                            on_tool_start(remaining)
+                        conversation.add_tool_result(remaining.id, "本轮已取消")
+                        if on_tool_result is not None:
+                            on_tool_result(remaining, "本轮已取消", "cancelled")
+                    return AgentResult("".join(text_parts), step, "cancelled")
+                if approval is not None and not approval(call):
+                    result, status = "用户拒绝了此操作", "denied"
+                else:
+                    result, ok = self.tools.execute_result(call.name, call.arguments)
+                    status = "ok" if ok else "error"
                 self._emit(f"调用工具 {call.name}({call.arguments})")
-                result = self.tools.execute(call.name, call.arguments)
                 self._emit(f"工具结果: {result}")
                 conversation.add_tool_result(call.id, result)
+                if on_tool_result is not None:
+                    on_tool_result(call, result, status)
         return AgentResult(
             "已达到最大步数限制，任务未完成", self.max_steps, "max_steps"
         )

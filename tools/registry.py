@@ -30,11 +30,14 @@ class ToolRegistry:
             for tool in self._tools.values()
         ]
 
-    def execute(self, name: str, arguments: dict) -> str:
+    def execute_result(self, name: str, arguments: dict) -> tuple[str, bool]:
         tool = self._tools.get(name)
         if tool is None:
-            return f"工具不存在: {name}"
+            return f"工具不存在: {name}", False
         try:
-            return str(tool.func(**arguments))
+            return str(tool.func(**arguments)), True
         except Exception as exc:
-            return f"工具执行出错: {exc}"
+            return f"工具执行出错: {exc}", False
+
+    def execute(self, name: str, arguments: dict) -> str:
+        return self.execute_result(name, arguments)[0]
