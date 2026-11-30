@@ -79,6 +79,14 @@ class Agent:
                 conversation.add_tool_result(call.id, result)
                 if on_tool_result is not None:
                     on_tool_result(call, result, status)
+                if should_cancel is not None and should_cancel():
+                    for remaining in calls[index + 1 :]:
+                        if on_tool_start is not None:
+                            on_tool_start(remaining)
+                        conversation.add_tool_result(remaining.id, "本轮已取消")
+                        if on_tool_result is not None:
+                            on_tool_result(remaining, "本轮已取消", "cancelled")
+                    return AgentResult("".join(text_parts), step, "cancelled")
         return AgentResult(
             "已达到最大步数限制，任务未完成", self.max_steps, "max_steps"
         )

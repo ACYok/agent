@@ -39,7 +39,7 @@ def test_turn_streams_and_persists(tmp_path):
         [[StreamDelta("你"), StreamDelta("好"), StreamDone(LLMResponse("你好", []))]]
     )
     service, events = _service(tmp_path, llm)
-    session = service.store.create()
+    session = service.store.create(str(tmp_path))
     service.start_turn({"id": "r1", "type": "turn.start", "session_id": session.id, "text": "嗨"})
     service.wait_idle(timeout=2)
     types = [e["type"] for e in events]
@@ -71,7 +71,7 @@ def test_cancel_marks_interrupted(tmp_path):
 
     llm = SlowLLM()
     service, events = _service(tmp_path, llm)
-    session = service.store.create()
+    session = service.store.create(str(tmp_path))
     service.start_turn({"id": "r1", "type": "turn.start", "session_id": session.id, "text": "写"})
     assert started.wait(timeout=2)
     service.cancel(session.id)
@@ -97,7 +97,7 @@ def test_concurrent_turn_rejected(tmp_path):
             yield StreamDone(LLMResponse("…", []))
 
     service, events = _service(tmp_path, SlowLLM())
-    session = service.store.create()
+    session = service.store.create(str(tmp_path))
     service.start_turn({"id": "r1", "type": "turn.start", "session_id": session.id, "text": "一"})
     assert started.wait(timeout=2)
     service.start_turn({"id": "r2", "type": "turn.start", "session_id": session.id, "text": "二"})
@@ -113,7 +113,7 @@ def test_concurrent_turn_rejected(tmp_path):
 
 def test_llm_failure_emits_error(tmp_path):
     service, events = _service(tmp_path, FailingLLM())
-    session = service.store.create()
+    session = service.store.create(str(tmp_path))
     service.start_turn({"id": "r1", "type": "turn.start", "session_id": session.id, "text": "嗨"})
     service.wait_idle(timeout=2)
     assert any(e["type"] == "error" for e in events)

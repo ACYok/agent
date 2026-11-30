@@ -1,12 +1,26 @@
+import os
 import threading
+import uuid
 from dataclasses import asdict
 from typing import Callable
 
 from bridge.sessions import Session, SessionStore
 from context.conversation import Conversation
 from core.agent import Agent
-from core.types import Message
+from core.types import Message, ToolCall
+from tools.builtin import create_builtin_registry
 from tools.registry import ToolRegistry
+from tools.shell import create_shell_tools
+from tools.workspace import create_workspace_tools
+
+AUTO_APPROVED = {"list_dir", "read_file", "calculator", "get_current_time"}
+SESSION_ALLOWED_TOOLS = {"write_file", "edit_file"}
+
+
+class _PendingApproval:
+    def __init__(self) -> None:
+        self.event = threading.Event()
+        self.decision: str | None = None
 
 
 def session_to_dict(session: Session) -> dict:
@@ -45,6 +59,9 @@ class BridgeService:
         self._active: threading.Event | None = None
         self._active_session: str | None = None
         self._thread: threading.Thread | None = None
+        self._approval_allowed: set[str] = set()
+        self._allowed_commands: set[str] = set()
+        self._pending_approvals: dict[str, _PendingApproval] = {}
 
     def handle(self, request: dict) -> None:
         if not isinstance(request, dict):
@@ -64,7 +81,17 @@ class BridgeService:
     def _handle(self, request: dict) -> None:
         kind = request.get("type")
         if kind == "session.create":
-            session = self.store.create(request.get("workspace", ""))
+            workspace = request.get("workspace", "")
+            if not workspace or not os.path.isdir(workspace):
+                self.emit(
+                    {
+                        "type": "error",
+                        "id": request.get("id"),
+                        "message": "工作区不存在或不是目录",
+                    }
+                )
+                return
+            session = self.store.create(workspace)
             self.emit({"type": "session.created", "session": session_to_dict(session)})
         elif kind == "session.list":
             self.emit(
@@ -158,20 +185,112 @@ class BridgeService:
         if thread is not None:
             thread.join(timeout=timeout)
 
+    def respond_approval(self, request: dict) -> None:
+        request_id = request.get("id")
+        decision = request.get("decision")
+        if decision not in {"allow_once", "allow_session", "deny"}:
+            return
+        with self._lock:
+            pending = self._pending_approvals.get(request_id)
+        if pending is None:
+            return
+        pending.decision = decision
+        pending.event.set()
+
+    def _preview(self, name: str, arguments: dict) -> str:
+        if name == "run_command":
+            return str(arguments.get("command", ""))
+        if name == "write_file":
+            content = arguments.get("content", "")
+            return f"{arguments.get('path', '')}（{len(content)} 字符）"
+        if name == "edit_file":
+            old = str(arguments.get("old_string", ""))[:500]
+            new = str(arguments.get("new_string", ""))[:500]
+            return f"{arguments.get('path', '')}\n- {old}\n+ {new}"
+        return str(arguments)
+
+    def _request_approval(
+        self, session_id: str, call: ToolCall, cancel_event: threading.Event | None
+    ) -> bool:
+        name = call.name
+        arguments = call.arguments
+        if name in AUTO_APPROVED:
+            return True
+        if name in SESSION_ALLOWED_TOOLS and name in self._approval_allowed:
+            return True
+        if (
+            name == "run_command"
+            and arguments.get("command") in self._allowed_commands
+        ):
+            return True
+        request_id = uuid.uuid4().hex
+        pending = _PendingApproval()
+        with self._lock:
+            self._pending_approvals[request_id] = pending
+        self.emit(
+            {
+                "type": "approval.request",
+                "id": request_id,
+                "session_id": session_id,
+                "call_id": call.id,
+                "tool": name,
+                "arguments": arguments,
+                "preview": self._preview(name, arguments),
+            }
+        )
+        while not pending.event.wait(0.1):
+            if cancel_event is not None and cancel_event.is_set():
+                with self._lock:
+                    self._pending_approvals.pop(request_id, None)
+                return False
+        with self._lock:
+            self._pending_approvals.pop(request_id, None)
+        decision = pending.decision or "deny"
+        if decision == "allow_session":
+            if name in SESSION_ALLOWED_TOOLS:
+                self._approval_allowed.add(name)
+            elif name == "run_command":
+                self._allowed_commands.add(str(arguments.get("command", "")))
+            return True
+        return decision == "allow_once"
+
     def _run_turn(self, request: dict) -> None:
         session_id = request["session_id"]
         steps = 0
         try:
             cancel_event = self._active
-            _, history = self.store.load(session_id)
+            session, history = self.store.load(session_id)
+            workspace = session.workspace
+            if not workspace or not os.path.isdir(workspace):
+                self.emit(
+                    {
+                        "type": "error",
+                        "id": request.get("id"),
+                        "message": "该会话没有工作区，请新建会话",
+                    }
+                )
+                self.emit(
+                    {
+                        "type": "turn.done",
+                        "session_id": session_id,
+                        "stop_reason": "error",
+                        "steps": 0,
+                    }
+                )
+                return
             conversation = Conversation()
             conversation.messages = list(history)
             self.store.append(
                 session_id, Message(role="user", content=request["text"])
             )
+            registry = create_builtin_registry()
+            for tool in create_workspace_tools(workspace) + create_shell_tools(
+                workspace
+            ):
+                registry.register(tool)
             agent = Agent(
                 llm=self.llm,
-                tools=self.tools,
+                tools=registry,
                 system_prompt=self.system_prompt,
                 max_steps=self.max_steps,
             )
@@ -182,6 +301,28 @@ class BridgeService:
                     {"type": "assistant.delta", "session_id": session_id, "text": text}
                 ),
                 should_cancel=cancel_event.is_set if cancel_event is not None else None,
+                approval=lambda call: self._request_approval(
+                    session_id, call, cancel_event
+                ),
+                on_tool_start=lambda call: self.emit(
+                    {
+                        "type": "tool.started",
+                        "session_id": session_id,
+                        "call_id": call.id,
+                        "name": call.name,
+                        "arguments": call.arguments,
+                    }
+                ),
+                on_tool_result=lambda call, output, status: self.emit(
+                    {
+                        "type": "tool.result",
+                        "session_id": session_id,
+                        "call_id": call.id,
+                        "name": call.name,
+                        "status": status,
+                        "output": output,
+                    }
+                ),
             )
             steps = result.steps
             interrupted = result.stop_reason == "cancelled"

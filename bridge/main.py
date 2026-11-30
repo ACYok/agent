@@ -69,6 +69,8 @@ def main() -> None:
                 service.start_turn(request)
             elif kind == "turn.cancel":
                 service.cancel(request.get("session_id", ""))
+            elif kind == "approval.response":
+                service.respond_approval(request)
             else:
                 service.handle(request)
         except Exception as exc:
