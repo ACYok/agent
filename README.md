@@ -1,35 +1,81 @@
-# Mini Agent
+# Mini Agent（CLI + 桌面工作助手）
 
-一个用 Python 手写的最小 agent 骨架，用于学习 agent 的组成原理。接 DeepSeek（OpenAI 兼容接口），不依赖任何 agent 框架。
+一个从零手写、用于学习 agent 原理的项目，包含两个可运行形态：
 
-## 目录 ↔ 组成部件
+- **CLI 版**：Python 命令行 agent，手写 tool-use 循环，带计算器与查时间工具
+- **桌面版**：Electron + React 界面（DeepSeek 风格），通过 stdio JSONL 驱动同一套 Python agent 核心
 
-| 文件 | 对应部件 | 作用 |
-|---|---|---|
-| `main.py` | 入口 | 命令行交互：读输入 → 跑 agent → 打印回答 |
-| `config.py` | 配置 | 从环境变量读取 base_url / api_key / model / max_steps |
-| `prompts.py` | 指令 | 系统提示词：agent 的身份与边界 |
-| `core/types.py` | 数据模型 | `Message` / `ToolCall` / `LLMResponse` / `AgentResult` |
-| `core/agent.py` | 循环 | 调模型 → 执行工具 → 回填结果 → 再决策 |
-| `llm/client.py` | 模型客户端 | 内部消息格式 ↔ OpenAI 兼容 wire 格式的翻译层 |
-| `tools/registry.py` | 工具注册表 | 工具 schema 生成与执行分发 |
-| `tools/builtin.py` | 演示工具 | `calculator`、`get_current_time` |
-| `context/conversation.py` | 状态 / 上下文 | 对话历史管理 |
+不依赖任何 agent 框架，核心循环、工具协议、消息转换都是手写的。
 
-## 快速开始
+## 目录结构
+
+```
+agent/
+├── main.py / config.py / prompts.py     # CLI 版入口、配置、系统提示词
+├── core/                                # agent 核心：主循环、数据类型
+├── llm/                                 # 模型客户端（OpenAI 兼容，支持流式）
+├── tools/                               # 工具注册表与演示工具
+├── context/                             # 对话上下文管理与截断
+├── bridge/                              # 桌面端 Python 桥接：stdio JSONL、SQLite 会话
+├── desktop/                             # Electron 桌面应用
+│   └── src/
+│       ├── main/                        #   主进程：窗口、Python 桥接、设置
+│       ├── preload/                     #   window.api
+│       ├── shared/                      #   共享类型、行缓冲、启动事件缓存
+│       └── renderer/                    #   React 界面（侧边栏/消息流/输入框/设置）
+├── tests/ + bridge/tests/               # Python 测试
+└── docs/                                # 设计与实现计划
+```
+
+## 运行方式
+
+### CLI 版
 
 ```bash
 pip install -r requirements.txt
-cp .env.example .env
-```
-
-在 `.env` 中填入真实的 `DEEPSEEK_API_KEY`，然后运行：
-
-```bash
+cp .env.example .env        # 填入 DEEPSEEK_API_KEY
 python main.py
 ```
 
+### 桌面版
+
+```bash
+cd desktop
+npm install
+npm run dev
+```
+
+启动后自动拉起 `python -m bridge.main`。首次打开会提示填写 API Key；之后可在「设置」里修改。
+
+- API Key：用系统 `safeStorage` 加密，存在 Electron `userData/settings.json`
+- 会话历史：SQLite，存在 `userData/sessions.db`
+- Python 解释器：默认 PATH 上的 `python`，可用 `AGENT_PYTHON` 指定
+
+## 当前进度
+
+| 阶段 | 内容 | 状态 |
+|---|---|---|
+| Phase 0 | Python CLI agent：循环、工具、上下文、流式 | ✅ 完成 |
+| Phase 1 | 桌面端骨架：Electron 壳、Python 桥接、流式聊天、会话持久化、设置 | ✅ 完成 |
+| Phase 2 | 工作区工具（读/写/列文件、执行命令）、审批弹窗、工具卡片 | 未开始 |
+| Phase 3 | MCP 接入（stdio server 配置与工具发现） | 未开始 |
+| Phase 4 | 打包安装包、深色模式、diff 视图、错误态打磨 | 未开始 |
+
+## 组成部件对照
+
+| 部件 | CLI 版 | 桌面版 |
+|---|---|---|
+| 模型调用 | `llm/client.py` | 同一个客户端，经 `bridge/` 转发 |
+| 主循环 | `core/agent.py` | 复用，运行在 Python 桥进程里 |
+| 工具 | `tools/registry.py`、`tools/builtin.py` | 复用（Phase 2 扩展工作区工具） |
+| 上下文 | `context/conversation.py` | 复用 + SQLite 持久化（`bridge/sessions.py`） |
+| 配置 | `.env` / `config.py` | Electron 设置弹窗 → userData |
+| 交互界面 | 命令行 | Electron + React（`desktop/src/renderer`） |
+| 进程边界 | 单进程 | Electron 主进程 ↔ Python 子进程（stdio JSONL） |
+
 ## 配置项
+
+CLI 版读取环境变量：
 
 | 环境变量 | 默认值 | 说明 |
 |---|---|---|
@@ -38,14 +84,27 @@ python main.py
 | `DEEPSEEK_MODEL` | `deepseek-chat` | 模型名 |
 | `MAX_STEPS` | `8` | 单轮最多 tool-use 步数 |
 
+桌面版的同名配置由设置界面管理，不需要 `.env`。
+
 ## 测试
 
 ```bash
+# Python（CLI + 桥接层）
 python -m pytest -q
+
+# 桌面端
+cd desktop
+npm test
+npm run build
 ```
 
-全部用例离线运行（用假模型驱动循环），不需要网络或 key。
+Python 测试约 53 个，桌面端 17 个，全部离线运行（用假模型驱动循环），不需要网络或 key。
 
 ## 换模型 / 换平台
 
-`llm/client.py` 是唯一接触厂商接口的文件。接其他 OpenAI 兼容平台只需改环境变量；接非兼容协议时，新增一个实现 `LLMClient` 的类即可，其他文件不动。
+`llm/client.py` 是唯一接触厂商接口的文件。接其他 OpenAI 兼容平台只需改配置；接非兼容协议时，新增一个实现 `LLMClient` 的类即可，其他文件不动。
+
+## 设计文档
+
+- 桌面端设计：`docs/superpowers/specs/2026-11-27-desktop-agent-design.md`
+- Phase 1 实现计划：`docs/superpowers/plans/2026-11-27-desktop-agent-phase1.md`
