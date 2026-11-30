@@ -5,6 +5,7 @@ import { Welcome } from "./components/Welcome";
 import { MessageList } from "./components/MessageList";
 import { Composer } from "./components/Composer";
 import { SettingsDialog } from "./components/SettingsDialog";
+import { ApprovalDialog } from "./components/ApprovalDialog";
 import type { DesktopApi, Settings } from "../../shared/protocol";
 
 const EMPTY_SETTINGS: Settings = {
@@ -22,6 +23,7 @@ export default function App() {
   const isStreaming = useAgentStore((state) => state.isStreaming);
   const settings = useAgentStore((state) => state.settings);
   const error = useAgentStore((state) => state.error);
+  const pendingApproval = useAgentStore((state) => state.pendingApproval);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const pendingRef = useRef<string | null>(null);
 
@@ -50,10 +52,21 @@ export default function App() {
     }
   }, [activeSessionId]);
 
+  const startNewChat = async (pendingText?: string): Promise<void> => {
+    const api = (window as unknown as { api?: DesktopApi }).api;
+    const workspace = await api?.pickWorkspace();
+    if (!workspace) {
+      return;
+    }
+    if (pendingText) {
+      pendingRef.current = pendingText;
+    }
+    useAgentStore.getState().newSession(workspace);
+  };
+
   const handleSend = (text: string): void => {
     if (!activeSessionId) {
-      pendingRef.current = text;
-      useAgentStore.getState().newSession(settings?.lastWorkspace ?? "");
+      void startNewChat(text);
       return;
     }
     useAgentStore.getState().sendTurn(text);
@@ -62,6 +75,9 @@ export default function App() {
   const activeSession = sessions.find(
     (session) => session.id === activeSessionId
   );
+  const workspaceName = activeSession?.workspace
+    ? activeSession.workspace.split(/[\\/]/).filter(Boolean).pop()
+    : "";
   const showWelcome = messages.length === 0 && !streamingText;
 
   return (
@@ -71,14 +87,7 @@ export default function App() {
         activeId={activeSessionId}
         onSelect={(id) => useAgentStore.getState().loadSession(id)}
         onNew={() => {
-          useAgentStore.setState({
-            activeSessionId: null,
-            messages: [],
-            streamingText: ""
-          });
-          useAgentStore
-            .getState()
-            .newSession(settings?.lastWorkspace ?? "");
+          void startNewChat();
         }}
         onOpenSettings={() => setSettingsOpen(true)}
         onDelete={(id) => useAgentStore.getState().deleteSession(id)}
@@ -88,9 +97,12 @@ export default function App() {
           <span className="truncate text-sm text-gray-500">
             {activeSession?.title ?? "新对话"}
           </span>
-          <span className="text-xs text-gray-400">
-            {settings?.model ?? EMPTY_SETTINGS.model}
-          </span>
+          <div className="flex items-center gap-4 text-xs text-gray-400">
+            <span className="max-w-[360px] truncate" title={activeSession?.workspace ?? ""}>
+              工作区：{workspaceName || "未选择"}
+            </span>
+            <span>{settings?.model ?? EMPTY_SETTINGS.model}</span>
+          </div>
         </header>
         {error && (
           <div className="flex items-center justify-between border-b border-red-100 bg-red-50 px-6 py-2 text-sm text-red-600">
@@ -116,6 +128,12 @@ export default function App() {
           isStreaming={isStreaming}
         />
       </main>
+      <ApprovalDialog
+        pending={pendingApproval}
+        onDecide={(decision) =>
+          useAgentStore.getState().respondApproval(decision)
+        }
+      />
       <SettingsDialog
         open={settingsOpen}
         settings={settings ?? EMPTY_SETTINGS}
