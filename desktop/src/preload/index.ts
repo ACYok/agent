@@ -16,6 +16,8 @@ const api = {
   getSettings: (): Promise<Settings> => ipcRenderer.invoke("settings:get"),
   saveSettings: (settings: Settings): Promise<void> =>
     ipcRenderer.invoke("settings:set", settings),
+  pickWorkspace: (): Promise<string | null> =>
+    ipcRenderer.invoke("workspace:pick"),
   notifyReady: (): void => {
     ipcRenderer.send("renderer:ready");
   }

@@ -10,7 +10,8 @@ import type { DesktopApi, Settings } from "../../shared/protocol";
 const EMPTY_SETTINGS: Settings = {
   apiKey: "",
   baseUrl: "https://api.deepseek.com/v1",
-  model: "deepseek-chat"
+  model: "deepseek-chat",
+  lastWorkspace: ""
 };
 
 export default function App() {

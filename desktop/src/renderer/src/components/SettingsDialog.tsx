@@ -67,7 +67,7 @@ export function SettingsDialog({ open, settings, onClose, onSave }: Props) {
           </button>
           <button
             type="button"
-            onClick={() => onSave({ apiKey, baseUrl, model })}
+            onClick={() => onSave({ ...settings, apiKey, baseUrl, model })}
             className="rounded-lg bg-[#4d6bfe] px-4 py-2 text-sm text-white"
           >
             保存

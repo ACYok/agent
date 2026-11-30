@@ -1,10 +1,10 @@
-import { app, shell, BrowserWindow, ipcMain } from "electron";
+import { app, shell, BrowserWindow, ipcMain, dialog } from "electron";
 import { join, resolve } from "path";
 import { randomUUID } from "crypto";
 import { electronApp, optimizer, is } from "@electron-toolkit/utils";
 import icon from "../../resources/icon.png?asset";
 import { PythonBridge } from "./python-bridge";
-import { readSettings, writeSettings } from "./settings";
+import { readSettings, writeSettings, mergeSettings } from "./settings";
 import { PendingEvents } from "../shared/pending-events";
 import { isAllowedNavigation, isExternalHttpUrl } from "./navigation";
 import type { AgentEvent, AgentRequest, Settings } from "../shared/protocol";
@@ -117,9 +117,10 @@ app.whenReady().then(() => {
 
   ipcMain.handle("settings:set", (_event, settings: Settings) => {
     const previous = readSettings();
-    writeSettings(settings);
+    const merged = mergeSettings(previous, settings);
+    writeSettings(merged);
     const needsRestart =
-      previous.apiKey !== settings.apiKey || previous.baseUrl !== settings.baseUrl;
+      previous.apiKey !== merged.apiKey || previous.baseUrl !== merged.baseUrl;
     if (needsRestart) {
       stopBridge();
       startBridge();
@@ -127,10 +128,28 @@ app.whenReady().then(() => {
       bridge?.send({
         id: randomUUID(),
         type: "settings.update",
-        model: settings.model,
+        model: merged.model,
         max_steps: 8
       });
     }
+  });
+
+  ipcMain.handle("workspace:pick", async () => {
+    const previous = readSettings();
+    const options = {
+      title: "选择工作区目录",
+      properties: ["openDirectory"] as Array<"openDirectory">,
+      defaultPath: previous.lastWorkspace || undefined
+    };
+    const result = mainWindow
+      ? await dialog.showOpenDialog(mainWindow, options)
+      : await dialog.showOpenDialog(options);
+    if (result.canceled || result.filePaths.length === 0) {
+      return null;
+    }
+    const workspace = result.filePaths[0];
+    writeSettings({ ...previous, lastWorkspace: workspace });
+    return workspace;
   });
 
   createWindow();

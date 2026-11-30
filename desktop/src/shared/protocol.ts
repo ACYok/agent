@@ -10,6 +10,7 @@ export interface Settings {
   apiKey: string;
   baseUrl: string;
   model: string;
+  lastWorkspace: string;
 }
 
 export interface StoredMessage {
@@ -20,11 +21,24 @@ export interface StoredMessage {
   interrupted?: boolean;
 }
 
+export type ToolRunStatus =
+  | "running"
+  | "awaiting_approval"
+  | "ok"
+  | "error"
+  | "denied"
+  | "cancelled";
+
 export interface ChatMessage {
   id: string;
-  role: "user" | "assistant";
+  role: "user" | "assistant" | "tool";
   content: string;
   interrupted?: boolean;
+  callId?: string;
+  name?: string;
+  arguments?: Record<string, unknown>;
+  status?: ToolRunStatus;
+  output?: string;
 }
 
 export type AgentRequest =
@@ -34,6 +48,7 @@ export type AgentRequest =
   | { id: string; type: "session.delete"; session_id: string }
   | { id: string; type: "turn.start"; session_id: string; text: string }
   | { id: string; type: "turn.cancel"; session_id: string }
+  | { id: string; type: "approval.response"; decision: string }
   | { id: string; type: "settings.update"; model?: string; max_steps?: number };
 
 export type AgentEvent =
@@ -45,12 +60,37 @@ export type AgentEvent =
   | { type: "assistant.delta"; session_id: string; text: string }
   | { type: "assistant.done"; session_id: string; text: string; interrupted: boolean }
   | { type: "turn.done"; session_id: string; stop_reason: string; steps: number }
+  | {
+      type: "tool.started";
+      session_id: string;
+      call_id: string;
+      name: string;
+      arguments: Record<string, unknown>;
+    }
+  | {
+      type: "tool.result";
+      session_id: string;
+      call_id: string;
+      name: string;
+      status: string;
+      output: string;
+    }
+  | {
+      type: "approval.request";
+      id: string;
+      session_id: string;
+      call_id: string;
+      tool: string;
+      arguments: Record<string, unknown>;
+      preview: string;
+    }
   | { type: "error"; id?: string; message: string };
 
 export interface DesktopApi {
   send(request: AgentRequest): void;
   onEvent(callback: (event: AgentEvent) => void): () => void;
   notifyReady(): void;
+  pickWorkspace(): Promise<string | null>;
   getSettings(): Promise<Settings>;
   saveSettings(settings: Settings): Promise<void>;
 }
