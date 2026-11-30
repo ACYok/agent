@@ -257,7 +257,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
             ...(state.pendingTurn?.sessionId === event.session_id
               ? { pendingTurn: null }
               : {}),
-            ...(event.stop_reason === "error"
+            ...(event.stop_reason === "error" && !state.error
               ? { error: "对话失败，请检查设置或重试" }
               : {})
           });

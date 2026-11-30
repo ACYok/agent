@@ -120,4 +120,15 @@ describe("agentStore.applyEvent", () => {
     } as never);
     expect(useAgentStore.getState().messages).toHaveLength(0);
   });
+
+  it("keeps the specific error when turn.done reports error", () => {
+    useAgentStore.setState({ activeSessionId: "s1", error: null });
+    useAgentStore.getState().applyEvent({
+      type: "error", message: "该会话没有工作区，请新建会话",
+    } as never);
+    useAgentStore.getState().applyEvent({
+      type: "turn.done", session_id: "s1", stop_reason: "error", steps: 0,
+    } as never);
+    expect(useAgentStore.getState().error).toBe("该会话没有工作区，请新建会话");
+  });
 });
