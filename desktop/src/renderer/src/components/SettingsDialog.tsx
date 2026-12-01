@@ -1,23 +1,79 @@
 import { useEffect, useState } from "react";
-import type { Settings } from "../../../shared/protocol";
+import type {
+  McpServerConfig,
+  McpServerStatus,
+  Settings
+} from "../../../shared/protocol";
 
 interface Props {
   open: boolean;
   settings: Settings;
+  serverStatuses: McpServerStatus[];
   onClose: () => void;
   onSave: (settings: Settings) => void;
+  onReloadMcp: () => void;
 }
 
-export function SettingsDialog({ open, settings, onClose, onSave }: Props) {
+const STATUS_LABEL: Record<string, string> = {
+  ready: "运行中",
+  error: "启动失败",
+  disabled: "已停用",
+  connecting: "连接中"
+};
+
+const STATUS_STYLE: Record<string, string> = {
+  ready: "bg-green-50 text-green-600",
+  error: "bg-red-50 text-red-600",
+  disabled: "bg-gray-100 text-gray-500",
+  connecting: "bg-amber-50 text-amber-600"
+};
+
+function parseLines(text: string): string[] {
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+function parseEnv(text: string): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const line of parseLines(text)) {
+    const index = line.indexOf("=");
+    if (index > 0) {
+      env[line.slice(0, index).trim()] = line.slice(index + 1).trim();
+    }
+  }
+  return env;
+}
+
+export function SettingsDialog({
+  open,
+  settings,
+  serverStatuses,
+  onClose,
+  onSave,
+  onReloadMcp
+}: Props) {
   const [apiKey, setApiKey] = useState(settings.apiKey);
   const [baseUrl, setBaseUrl] = useState(settings.baseUrl);
   const [model, setModel] = useState(settings.model);
+  const [mcpServers, setMcpServers] = useState<Record<string, McpServerConfig>>(
+    settings.mcpServers
+  );
+  const [editing, setEditing] = useState(false);
+  const [editOriginal, setEditOriginal] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [command, setCommand] = useState("");
+  const [argsText, setArgsText] = useState("");
+  const [envText, setEnvText] = useState("");
 
   useEffect(() => {
     if (open) {
       setApiKey(settings.apiKey);
       setBaseUrl(settings.baseUrl);
       setModel(settings.model);
+      setMcpServers(settings.mcpServers);
+      setEditing(false);
     }
   }, [open, settings]);
 
@@ -25,9 +81,69 @@ export function SettingsDialog({ open, settings, onClose, onSave }: Props) {
     return null;
   }
 
+  const beginAdd = (): void => {
+    setEditing(true);
+    setEditOriginal(null);
+    setEditName("");
+    setCommand("");
+    setArgsText("");
+    setEnvText("");
+  };
+
+  const beginEdit = (name: string): void => {
+    const config = mcpServers[name];
+    setEditing(true);
+    setEditOriginal(name);
+    setEditName(name);
+    setCommand(config.command);
+    setArgsText(config.args.join("\n"));
+    setEnvText(
+      Object.entries(config.env)
+        .map(([key, value]) => `${key}=${value}`)
+        .join("\n")
+    );
+  };
+
+  const saveServer = (): void => {
+    const name = editName.trim();
+    if (!name || !command.trim()) {
+      return;
+    }
+    setMcpServers((previous) => {
+      const next = { ...previous };
+      const existing = next[editOriginal ?? name];
+      next[name] = {
+        command: command.trim(),
+        args: parseLines(argsText),
+        env: parseEnv(envText),
+        enabled: existing?.enabled ?? true
+      };
+      if (editOriginal && editOriginal !== name) {
+        delete next[editOriginal];
+      }
+      return next;
+    });
+    setEditing(false);
+  };
+
+  const toggleServer = (name: string): void => {
+    setMcpServers((previous) => ({
+      ...previous,
+      [name]: { ...previous[name], enabled: !previous[name].enabled }
+    }));
+  };
+
+  const removeServer = (name: string): void => {
+    setMcpServers((previous) => {
+      const next = { ...previous };
+      delete next[name];
+      return next;
+    });
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30">
-      <div className="w-[440px] space-y-4 rounded-2xl bg-white p-6 shadow-xl">
+      <div className="max-h-[90vh] w-[560px] space-y-4 overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
         <h2 className="text-lg font-semibold text-gray-900">设置</h2>
         <label className="block space-y-1">
           <span className="text-sm text-gray-600">API Key</span>
@@ -57,6 +173,128 @@ export function SettingsDialog({ open, settings, onClose, onSave }: Props) {
             className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-[#4d6bfe]"
           />
         </label>
+
+        <div className="space-y-2 border-t border-gray-100 pt-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-gray-800">MCP 服务器</h3>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={onReloadMcp}
+                className="rounded-lg border border-gray-200 px-3 py-1.5 text-xs text-gray-600"
+              >
+                刷新工具
+              </button>
+              <button
+                type="button"
+                onClick={beginAdd}
+                className="rounded-lg border border-[#4d6bfe] px-3 py-1.5 text-xs text-[#4d6bfe]"
+              >
+                添加服务器
+              </button>
+            </div>
+          </div>
+
+          {Object.keys(mcpServers).length === 0 && (
+            <p className="text-xs text-gray-400">还没有配置服务器</p>
+          )}
+
+          {Object.entries(mcpServers).map(([name, config]) => {
+            const status = serverStatuses.find((item) => item.name === name);
+            const statusValue = config.enabled
+              ? (status?.status ?? "connecting")
+              : "disabled";
+            return (
+              <div
+                key={name}
+                className="flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm"
+              >
+                <input
+                  type="checkbox"
+                  aria-label={`启用 ${name}`}
+                  checked={config.enabled}
+                  onChange={() => toggleServer(name)}
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium text-gray-800">{name}</p>
+                  <p className="truncate text-xs text-gray-400">
+                    {config.command} {config.args.join(" ")}
+                  </p>
+                </div>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-xs ${STATUS_STYLE[statusValue]}`}
+                >
+                  {STATUS_LABEL[statusValue]}
+                </span>
+                <span className="text-xs text-gray-400">
+                  {config.enabled ? (status?.tools ?? 0) : 0} 个工具
+                </span>
+                <button
+                  type="button"
+                  onClick={() => beginEdit(name)}
+                  className="text-xs text-gray-500"
+                >
+                  编辑
+                </button>
+                <button
+                  type="button"
+                  onClick={() => removeServer(name)}
+                  className="text-xs text-red-500"
+                >
+                  删除
+                </button>
+              </div>
+            );
+          })}
+
+          {editing && (
+            <div className="space-y-2 rounded-lg border border-gray-200 p-3">
+              <input
+                placeholder="名称"
+                value={editName}
+                onChange={(event) => setEditName(event.target.value)}
+                className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-[#4d6bfe]"
+              />
+              <input
+                placeholder="命令"
+                value={command}
+                onChange={(event) => setCommand(event.target.value)}
+                className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-[#4d6bfe]"
+              />
+              <textarea
+                placeholder="参数（每行一个）"
+                value={argsText}
+                onChange={(event) => setArgsText(event.target.value)}
+                rows={2}
+                className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-[#4d6bfe]"
+              />
+              <textarea
+                placeholder="环境变量（每行 KEY=VALUE）"
+                value={envText}
+                onChange={(event) => setEnvText(event.target.value)}
+                rows={2}
+                className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-[#4d6bfe]"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditing(false)}
+                  className="rounded-lg border border-gray-200 px-3 py-1.5 text-sm text-gray-600"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  onClick={saveServer}
+                  className="rounded-lg bg-[#4d6bfe] px-3 py-1.5 text-sm text-white"
+                >
+                  保存服务器
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
         <div className="flex justify-end gap-2 pt-2">
           <button
             type="button"
@@ -67,7 +305,9 @@ export function SettingsDialog({ open, settings, onClose, onSave }: Props) {
           </button>
           <button
             type="button"
-            onClick={() => onSave({ ...settings, apiKey, baseUrl, model })}
+            onClick={() =>
+              onSave({ ...settings, apiKey, baseUrl, model, mcpServers })
+            }
             className="rounded-lg bg-[#4d6bfe] px-4 py-2 text-sm text-white"
           >
             保存

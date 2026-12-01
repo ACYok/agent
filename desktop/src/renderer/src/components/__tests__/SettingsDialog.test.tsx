@@ -1,0 +1,59 @@
+import { render, screen, fireEvent } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { SettingsDialog } from "../SettingsDialog";
+import type { Settings } from "../../../../shared/protocol";
+
+const settings: Settings = {
+  apiKey: "k",
+  baseUrl: "https://api.deepseek.com/v1",
+  model: "deepseek-chat",
+  lastWorkspace: "",
+  mcpServers: {
+    demo: { command: "python", args: [], env: {}, enabled: true }
+  }
+};
+
+function renderDialog(onSave = vi.fn(), onReloadMcp = vi.fn()) {
+  render(
+    <SettingsDialog
+      open
+      settings={settings}
+      serverStatuses={[{ name: "demo", status: "ready", tools: 2 }]}
+      onClose={vi.fn()}
+      onSave={onSave}
+      onReloadMcp={onReloadMcp}
+    />
+  );
+  return { onSave, onReloadMcp };
+}
+
+describe("SettingsDialog MCP section", () => {
+  it("toggles server enabled and saves", () => {
+    const { onSave } = renderDialog();
+    fireEvent.click(screen.getByLabelText("启用 demo"));
+    fireEvent.click(screen.getByText("保存"));
+    const saved = onSave.mock.calls[0][0] as Settings;
+    expect(saved.mcpServers.demo.enabled).toBe(false);
+  });
+
+  it("calls reload when refreshing tools", () => {
+    const { onReloadMcp } = renderDialog();
+    fireEvent.click(screen.getByText("刷新工具"));
+    expect(onReloadMcp).toHaveBeenCalled();
+  });
+
+  it("adds a server and saves it", () => {
+    const { onSave } = renderDialog();
+    fireEvent.click(screen.getByText("添加服务器"));
+    fireEvent.change(screen.getByPlaceholderText("名称"), {
+      target: { value: "extra" }
+    });
+    fireEvent.change(screen.getByPlaceholderText("命令"), {
+      target: { value: "node" }
+    });
+    fireEvent.click(screen.getByText("保存服务器"));
+    fireEvent.click(screen.getByText("保存"));
+    const saved = onSave.mock.calls[0][0] as Settings;
+    expect(saved.mcpServers.extra.command).toBe("node");
+  });
+});

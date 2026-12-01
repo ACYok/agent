@@ -25,6 +25,7 @@ export default function App() {
   const settings = useAgentStore((state) => state.settings);
   const error = useAgentStore((state) => state.error);
   const pendingApproval = useAgentStore((state) => state.pendingApproval);
+  const mcpServers = useAgentStore((state) => state.mcpServers);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const pendingRef = useRef<string | null>(null);
 
@@ -138,6 +139,7 @@ export default function App() {
       <SettingsDialog
         open={settingsOpen}
         settings={settings ?? EMPTY_SETTINGS}
+        serverStatuses={mcpServers}
         onClose={() => setSettingsOpen(false)}
         onSave={(next) => {
           useAgentStore
@@ -146,6 +148,7 @@ export default function App() {
             .then(() => setSettingsOpen(false))
             .catch(() => undefined);
         }}
+        onReloadMcp={() => useAgentStore.getState().reloadMcp()}
       />
     </div>
   );
