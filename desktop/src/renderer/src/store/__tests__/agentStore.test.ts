@@ -12,6 +12,7 @@ function reset() {
     error: null,
     pendingTurn: null,
     pendingApproval: null,
+    mcpServers: [],
   });
 }
 
@@ -155,5 +156,15 @@ describe("agentStore.applyEvent", () => {
     expect(tools).toHaveLength(2);
     expect(tools[0].status).toBe("ok");
     expect(tools[1].status).toBe("error");
+  });
+
+  it("stores mcp server statuses", () => {
+    useAgentStore.getState().applyEvent({
+      type: "mcp.servers",
+      servers: [{ name: "demo", status: "ready", tools: 2 }],
+    } as never);
+    expect(useAgentStore.getState().mcpServers).toEqual([
+      { name: "demo", status: "ready", tools: 2 },
+    ]);
   });
 });

@@ -4,6 +4,7 @@ import type {
   AgentRequest,
   ChatMessage,
   DesktopApi,
+  McpServerStatus,
   SessionMeta,
   Settings,
   ToolRunStatus
@@ -33,10 +34,12 @@ interface AgentState {
   error: string | null;
   pendingTurn: PendingTurn | null;
   pendingApproval: PendingApproval | null;
+  mcpServers: McpServerStatus[];
   applyEvent: (event: AgentEvent) => void;
   sendTurn: (text: string) => void;
   cancelTurn: () => void;
   respondApproval: (decision: "allow_once" | "allow_session" | "deny") => void;
+  reloadMcp: () => void;
   newSession: (workspace: string) => void;
   loadSession: (id: string) => void;
   deleteSession: (id: string) => void;
@@ -87,6 +90,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   error: null,
   pendingTurn: null,
   pendingApproval: null,
+  mcpServers: [],
 
   applyEvent: (event) => {
     const state = get();
@@ -272,6 +276,9 @@ export const useAgentStore = create<AgentState>((set, get) => ({
           });
         }
         break;
+      case "mcp.servers":
+        set({ mcpServers: event.servers });
+        break;
       case "error": {
         const pending = state.pendingTurn;
         if (pending && event.id === pending.requestId) {
@@ -336,6 +343,10 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     }
     send({ id: pending.id, type: "approval.response", decision });
     set({ pendingApproval: null });
+  },
+
+  reloadMcp: () => {
+    send({ id: newId(), type: "mcp.reload" });
   },
 
   newSession: (workspace) => {
