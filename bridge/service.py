@@ -263,9 +263,17 @@ class BridgeService:
             path = str(arguments.get("path", ""))
             target = resolve_workspace_path(session.workspace, path)
             old = ""
+            truncated = False
             if target.is_file():
-                old = target.read_text(encoding="utf-8", errors="replace")[:100_000]
-            return unified_diff_text(old, str(arguments.get("content", "")), path)
+                text = target.read_text(encoding="utf-8", errors="replace")
+                if len(text) > 100_000:
+                    text = text[:100_000]
+                    truncated = True
+                old = text
+            diff = unified_diff_text(old, str(arguments.get("content", "")), path)
+            if truncated:
+                diff += "\n（旧文件超过 100 KB，仅比较前 100 KB）"
+            return diff
         except Exception:
             return None
 

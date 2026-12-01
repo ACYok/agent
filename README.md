@@ -75,7 +75,6 @@ python examples/mcp_demo_server.py
 | Phase 3 | MCP 接入（stdio server 配置、工具发现、审批） | ✅ 完成 |
 | Phase 4A | diff 视图、深色模式、交互修复 | ✅ 完成 |
 | Phase 4B | 打包安装包（PyInstaller + electron-builder） | 未开始 |
-| Phase 4 | 打包安装包、深色模式、diff 视图、错误态打磨 | 未开始 |
 
 ## 组成部件对照
 

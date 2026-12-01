@@ -112,3 +112,34 @@ def test_invalid_decision_errors_and_reemits(tmp_path):
     assert any("无效的审批响应" in e.get("message", "") for e in events if e["type"] == "error")
     service.respond_approval({"id": first["id"], "decision": "deny"})
     service.wait_idle(timeout=5)
+
+
+def test_write_large_old_file_marks_truncation(tmp_path):
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    (workspace / "big.txt").write_text("x" * 120_000, encoding="utf-8")
+    call = ToolCall(
+        id="c1", name="write_file", arguments={"path": "big.txt", "content": "new"}
+    )
+    service, events, session = _service(tmp_path, workspace, call)
+    service.start_turn({"id": "r1", "type": "turn.start", "session_id": session.id, "text": "写"})
+    request = _wait_requests(events, 1)[0]
+    assert "仅比较前 100 KB" in request["diff"]
+    service.respond_approval({"id": request["id"], "decision": "deny"})
+    service.wait_idle(timeout=5)
+
+
+def test_outside_existing_file_not_read(tmp_path):
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    (tmp_path / "outside.txt").write_text("TOP_SECRET_CONTENT", encoding="utf-8")
+    call = ToolCall(
+        id="c1", name="write_file", arguments={"path": "../outside.txt", "content": "x"}
+    )
+    service, events, session = _service(tmp_path, workspace, call)
+    service.start_turn({"id": "r1", "type": "turn.start", "session_id": session.id, "text": "写"})
+    request = _wait_requests(events, 1)[0]
+    assert "diff" not in request
+    assert "TOP_SECRET_CONTENT" not in str(request)
+    service.respond_approval({"id": request["id"], "decision": "deny"})
+    service.wait_idle(timeout=5)
