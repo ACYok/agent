@@ -26,12 +26,15 @@ export interface McpServerStatus {
   error?: string;
 }
 
+export type Theme = "light" | "dark" | "system";
+
 export interface Settings {
   apiKey: string;
   baseUrl: string;
   model: string;
   lastWorkspace: string;
   mcpServers: Record<string, McpServerConfig>;
+  theme: Theme;
 }
 
 export interface StoredMessage {

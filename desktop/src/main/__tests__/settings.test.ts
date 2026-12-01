@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { mergeSettings } from "../settings";
+import {
+  mergeSettings,
+  normalizeMcpServers,
+  normalizeTheme
+} from "../settings";
 
 const base = {
   apiKey: "",
   baseUrl: "https://api.deepseek.com/v1",
   model: "deepseek-chat",
   lastWorkspace: "",
-  mcpServers: {}
+  mcpServers: {},
+  theme: "system" as const
 };
 
 describe("mergeSettings", () => {
@@ -48,5 +53,37 @@ describe("mergeSettings", () => {
       }
     };
     expect(mergeSettings(base, next).mcpServers).toEqual(next.mcpServers);
+  });
+
+  it("normalizes invalid theme to system", () => {
+    expect(normalizeTheme("dark")).toBe("dark");
+    expect(normalizeTheme("bogus")).toBe("system");
+    expect(normalizeTheme(undefined)).toBe("system");
+  });
+
+  it("normalizes malformed mcp servers", () => {
+    const result = normalizeMcpServers({
+      good: {
+        command: "python",
+        args: ["a", 1, ""],
+        env: { A: "1", B: 2 },
+        enabled: false
+      },
+      missingCommand: { args: [] },
+      notObject: "x"
+    });
+    expect(result).toEqual({
+      good: { command: "python", args: ["a"], env: { A: "1" }, enabled: false }
+    });
+  });
+
+  it("preserves previous theme when not provided", () => {
+    const saved = {
+      apiKey: "",
+      baseUrl: base.baseUrl,
+      model: base.model,
+      lastWorkspace: ""
+    } as never;
+    expect(mergeSettings({ ...base, theme: "dark" }, saved).theme).toBe("dark");
   });
 });

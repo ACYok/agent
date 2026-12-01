@@ -10,7 +10,8 @@ const settings: Settings = {
   lastWorkspace: "",
   mcpServers: {
     demo: { command: "python", args: [], env: {}, enabled: true }
-  }
+  },
+  theme: "system"
 };
 
 function renderDialog(onSave = vi.fn(), onReloadMcp = vi.fn()) {
