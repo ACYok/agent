@@ -1,0 +1,65 @@
+from tools.mcp_tools import (
+    filtered_env,
+    flatten_content,
+    make_namespaced_name,
+    mcp_schema_to_parameters,
+    sanitize_component,
+)
+
+
+def test_sanitize_component():
+    assert sanitize_component("my server") == "my_server"
+    assert sanitize_component("a.b/c") == "a_b_c"
+    assert sanitize_component("") == "_"
+
+
+def test_namespaced_names_are_unique_and_bounded():
+    used: set[str] = set()
+    first = make_namespaced_name("srv", "echo", used)
+    second = make_namespaced_name("srv", "echo", used)
+    assert first == "srv__echo"
+    assert second == "srv__echo_2"
+    long_name = make_namespaced_name("s" * 80, "t" * 80, set())
+    assert len(long_name) <= 64
+
+
+def test_schema_fallback():
+    assert mcp_schema_to_parameters(None) == {"type": "object", "properties": {}}
+    assert mcp_schema_to_parameters({"type": "array"}) == {
+        "type": "object",
+        "properties": {},
+    }
+    schema = {"type": "object", "properties": {"text": {"type": "string"}}}
+    assert mcp_schema_to_parameters(schema) == schema
+
+
+def test_flatten_content():
+    items = [
+        {"type": "text", "text": "hello"},
+        {"type": "text", "text": "world"},
+        {"type": "image", "data": "..."},
+    ]
+    assert flatten_content(items) == "hello\nworld\n[image]"
+
+
+def test_flatten_content_truncates():
+    result = flatten_content([{"type": "text", "text": "x" * 100_000}])
+    assert "已截断" in result
+    assert len(result) < 100_000
+
+
+def test_filtered_env_removes_secrets():
+    base = {
+        "PATH": "/bin",
+        "DEEPSEEK_API_KEY": "sk",
+        "GITHUB_TOKEN": "t",
+        "DB_PASSWORD": "p",
+        "SAFE_VALUE": "ok",
+    }
+    env = filtered_env(base, {"EXTRA": "1"})
+    assert env["PATH"] == "/bin"
+    assert env["SAFE_VALUE"] == "ok"
+    assert env["EXTRA"] == "1"
+    assert "DEEPSEEK_API_KEY" not in env
+    assert "GITHUB_TOKEN" not in env
+    assert "DB_PASSWORD" not in env
