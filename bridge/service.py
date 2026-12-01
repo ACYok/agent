@@ -4,6 +4,7 @@ import uuid
 from dataclasses import asdict
 from typing import Callable
 
+from bridge.diffing import snippet_diff, unified_diff_text
 from bridge.mcp_manager import McpManager
 from bridge.sessions import Session, SessionStore
 from context.conversation import Conversation
@@ -12,7 +13,7 @@ from core.types import Message, ToolCall
 from tools.builtin import create_builtin_registry
 from tools.registry import Tool, ToolRegistry
 from tools.shell import create_shell_tools
-from tools.workspace import create_workspace_tools
+from tools.workspace import create_workspace_tools, resolve_workspace_path
 
 AUTO_APPROVED = {"list_dir", "read_file", "calculator", "get_current_time"}
 
@@ -21,6 +22,7 @@ class _PendingApproval:
     def __init__(self) -> None:
         self.event = threading.Event()
         self.decision: str | None = None
+        self.payload: dict | None = None
 
 
 def session_to_dict(session: Session) -> dict:
@@ -208,6 +210,17 @@ class BridgeService:
         request_id = request.get("id")
         decision = request.get("decision")
         if decision not in {"allow_once", "allow_session", "deny"}:
+            with self._lock:
+                pending = self._pending_approvals.get(request_id)
+            self.emit(
+                {
+                    "type": "error",
+                    "id": request_id,
+                    "message": "无效的审批响应，请重新选择",
+                }
+            )
+            if pending is not None and pending.payload is not None:
+                self.emit(pending.payload)
             return
         with self._lock:
             pending = self._pending_approvals.get(request_id)
@@ -233,6 +246,29 @@ class BridgeService:
             return f"{arguments.get('path', '')}\n- {old}\n+ {new}"
         return str(arguments)
 
+    def _build_diff(
+        self, session_id: str, name: str, arguments: dict
+    ) -> str | None:
+        try:
+            if name == "edit_file":
+                return snippet_diff(
+                    str(arguments.get("old_string", "")),
+                    str(arguments.get("new_string", "")),
+                )
+            if name != "write_file":
+                return None
+            session, _ = self.store.load(session_id)
+            if not session.workspace:
+                return None
+            path = str(arguments.get("path", ""))
+            target = resolve_workspace_path(session.workspace, path)
+            old = ""
+            if target.is_file():
+                old = target.read_text(encoding="utf-8", errors="replace")[:100_000]
+            return unified_diff_text(old, str(arguments.get("content", "")), path)
+        except Exception:
+            return None
+
     def _request_approval(
         self, session_id: str, call: ToolCall, cancel_event: threading.Event | None
     ) -> bool:
@@ -250,19 +286,22 @@ class BridgeService:
             return True
         request_id = uuid.uuid4().hex
         pending = _PendingApproval()
+        payload = {
+            "type": "approval.request",
+            "id": request_id,
+            "session_id": session_id,
+            "call_id": call.id,
+            "tool": name,
+            "arguments": arguments,
+            "preview": self._preview(name, arguments),
+        }
+        diff = self._build_diff(session_id, name, arguments)
+        if diff:
+            payload["diff"] = diff
+        pending.payload = payload
         with self._lock:
             self._pending_approvals[request_id] = pending
-        self.emit(
-            {
-                "type": "approval.request",
-                "id": request_id,
-                "session_id": session_id,
-                "call_id": call.id,
-                "tool": name,
-                "arguments": arguments,
-                "preview": self._preview(name, arguments),
-            }
-        )
+        self.emit(payload)
         while not pending.event.wait(0.1):
             if cancel_event is not None and cancel_event.is_set():
                 with self._lock:
