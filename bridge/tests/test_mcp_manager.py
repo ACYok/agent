@@ -56,3 +56,47 @@ def test_disabled_server_not_started():
         assert manager.tools() == []
     finally:
         manager.stop()
+
+
+def test_call_failure_marks_server_error(tmp_path):
+    import pytest
+
+    from bridge.mcp_manager import McpError
+
+    script = tmp_path / "crash_server.py"
+    script.write_text(
+        "from mcp.server.fastmcp import FastMCP\n"
+        "import os\n"
+        "mcp = FastMCP('crash')\n"
+        "@mcp.tool()\n"
+        "def die() -> str:\n"
+        "    os._exit(1)\n"
+        "mcp.run()\n",
+        encoding="utf-8",
+    )
+    manager = McpManager(lambda event: None)
+    manager.reload(
+        {"crash": _config(sys.executable, [str(script)])}
+    )
+    try:
+        manager.wait_ready(timeout=30)
+        with pytest.raises(McpError):
+            manager.call("crash__die", {})
+        status = manager.status()[0]
+        assert status["status"] == "error"
+        assert status["error"]
+    finally:
+        manager.stop()
+
+
+def test_stop_is_bounded_with_silent_server():
+    import time
+
+    manager = McpManager(lambda event: None)
+    manager.reload(
+        {"silent": _config(sys.executable, ["-c", "import time; time.sleep(60)"])}
+    )
+    time.sleep(0.5)
+    started = time.monotonic()
+    manager.stop()
+    assert time.monotonic() - started < 3.0

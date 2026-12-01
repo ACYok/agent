@@ -17,7 +17,7 @@ from tools.mcp_tools import (
 
 CONNECT_TIMEOUT = 15.0
 CALL_TIMEOUT = 60.0
-STOP_TIMEOUT = 5.0
+STOP_BUDGET = 2.0
 
 
 class McpError(RuntimeError):
@@ -43,6 +43,7 @@ class _ServerState:
     stop_event: asyncio.Event | None = None
     tools: list[McpToolInfo] = field(default_factory=list)
     ready: threading.Event = field(default_factory=threading.Event)
+    stop_requested: threading.Event = field(default_factory=threading.Event)
     status: str = "connecting"
     error: str | None = None
 
@@ -51,28 +52,30 @@ class McpManager:
     def __init__(self, emit: Callable[[dict], None]) -> None:
         self._emit = emit
         self._lock = threading.Lock()
+        self._reload_lock = threading.RLock()
         self._states: dict[str, _ServerState] = {}
         self._used_names: set[str] = set()
 
     def reload(self, configs: dict[str, dict]) -> None:
-        self.stop()
-        with self._lock:
-            self._used_names = set()
-            self._states = {
-                name: _ServerState(name=name, config=dict(config))
-                for name, config in configs.items()
-            }
-            states = list(self._states.values())
-        for state in states:
-            if not state.config.get("enabled", True):
-                state.status = "disabled"
-                state.ready.set()
-                continue
-            state.thread = threading.Thread(
-                target=self._run_server, args=(state,), daemon=True
-            )
-            state.thread.start()
-        self._emit_status()
+        with self._reload_lock:
+            self.stop()
+            with self._lock:
+                self._used_names = set()
+                self._states = {
+                    name: _ServerState(name=name, config=dict(config))
+                    for name, config in configs.items()
+                }
+                states = list(self._states.values())
+            for state in states:
+                if not state.config.get("enabled", True):
+                    state.status = "disabled"
+                    state.ready.set()
+                    continue
+                state.thread = threading.Thread(
+                    target=self._run_server, args=(state,), daemon=True
+                )
+                state.thread.start()
+            self._emit_status()
 
     def wait_ready(self, timeout: float = 20.0) -> None:
         with self._lock:
@@ -126,24 +129,35 @@ class McpManager:
                 try:
                     result = future.result(timeout=CALL_TIMEOUT)
                 except Exception as exc:
+                    state.status = "error"
+                    state.error = str(exc) or exc.__class__.__name__
+                    self._emit_status()
                     raise McpError(f"MCP 调用失败: {exc}") from exc
                 return flatten_content(result.content)
         raise McpError(f"MCP 工具不存在: {namespaced}")
 
     def stop(self) -> None:
-        with self._lock:
-            states = list(self._states.values())
-            self._states = {}
-        for state in states:
-            loop = state.loop
-            stop_event = state.stop_event
-            if loop is not None and stop_event is not None and not loop.is_closed():
-                try:
-                    loop.call_soon_threadsafe(stop_event.set)
-                except RuntimeError:
-                    pass
-            if state.thread is not None and state.thread.is_alive():
-                state.thread.join(timeout=STOP_TIMEOUT)
+        with self._reload_lock:
+            with self._lock:
+                states = list(self._states.values())
+                self._states = {}
+            deadline = time.monotonic() + STOP_BUDGET
+            for state in states:
+                state.stop_requested.set()
+                loop = state.loop
+                stop_event = state.stop_event
+                if (
+                    loop is not None
+                    and stop_event is not None
+                    and not loop.is_closed()
+                ):
+                    try:
+                        loop.call_soon_threadsafe(stop_event.set)
+                    except RuntimeError:
+                        pass
+                if state.thread is not None and state.thread.is_alive():
+                    remaining = max(0.05, deadline - time.monotonic())
+                    state.thread.join(timeout=remaining)
 
     def _emit_status(self) -> None:
         try:
@@ -177,6 +191,8 @@ class McpManager:
         try:
             loop.run_until_complete(self._serve(state))
         except (Exception, asyncio.CancelledError) as exc:
+            if state.stop_requested.is_set():
+                return
             if state.status != "ready":
                 state.status = "error"
                 state.error = str(exc) or exc.__class__.__name__
@@ -190,6 +206,8 @@ class McpManager:
 
     async def _serve(self, state: _ServerState) -> None:
         state.stop_event = asyncio.Event()
+        if state.stop_requested.is_set():
+            return
         env = filtered_env(os.environ, state.config.get("env") or {})
         params = StdioServerParameters(
             command=str(state.config.get("command", "")),
@@ -203,6 +221,8 @@ class McpManager:
                 listed = await asyncio.wait_for(
                     session.list_tools(), timeout=CONNECT_TIMEOUT
                 )
+                if state.stop_requested.is_set():
+                    return
                 state.session = session
                 state.tools = self._build_tools(state.name, list(listed.tools))
                 state.status = "ready"

@@ -147,3 +147,74 @@ def test_reload_deferred_while_turn_active(tmp_path):
     llm.release.set()
     service.wait_idle(timeout=5)
     assert len(manager.reloads) == 1
+
+
+class TwoCallsLLM:
+    model = "deepseek-chat"
+
+    def __init__(self):
+        self.step = 0
+
+    def complete_stream(self, messages, tools):
+        if self.step < 2:
+            self.step += 1
+            yield StreamDone(
+                LLMResponse(
+                    None,
+                    [ToolCall(id=f"c{self.step}", name="demo__echo",
+                              arguments={"text": f"t{self.step}"})],
+                )
+            )
+        else:
+            yield StreamDone(LLMResponse("done", []))
+
+
+def test_mcp_allow_session_skips_second_prompt(tmp_path):
+    service, events, session, manager = _service(tmp_path, TwoCallsLLM())
+    service.start_turn({"id": "r1", "type": "turn.start", "session_id": session.id, "text": "两次"})
+    request = _wait_for(events, "approval.request")[0]
+    service.respond_approval({"id": request["id"], "decision": "allow_session"})
+    service.wait_idle(timeout=5)
+    requests = [e for e in events if e["type"] == "approval.request"]
+    assert len(requests) == 1
+    assert len(manager.calls) == 2
+
+
+class PerTurnLLM:
+    model = "deepseek-chat"
+
+    def __init__(self):
+        self.counter = 0
+
+    def complete_stream(self, messages, tools):
+        if messages[-1].role == "user":
+            self.counter += 1
+            yield StreamDone(
+                LLMResponse(
+                    None,
+                    [ToolCall(id=f"c{self.counter}", name="demo__echo",
+                              arguments={"text": "x"})],
+                )
+            )
+        else:
+            yield StreamDone(LLMResponse("done", []))
+
+
+def test_mcp_allow_session_not_shared_across_sessions(tmp_path):
+    service, events, session, manager = _service(tmp_path, PerTurnLLM())
+    other = service.store.create(str(tmp_path / "ws"))
+    service.start_turn({"id": "r1", "type": "turn.start", "session_id": session.id, "text": "A"})
+    request = _wait_for(events, "approval.request")[0]
+    service.respond_approval({"id": request["id"], "decision": "allow_session"})
+    service.wait_idle(timeout=5)
+
+    service.start_turn({"id": "r2", "type": "turn.start", "session_id": other.id, "text": "B"})
+    requests = []
+    for _ in range(50):
+        requests = [e for e in events if e["type"] == "approval.request"]
+        if len(requests) >= 2:
+            break
+        threading.Event().wait(0.05)
+    assert len(requests) == 2
+    service.respond_approval({"id": requests[1]["id"], "decision": "deny"})
+    service.wait_idle(timeout=5)
