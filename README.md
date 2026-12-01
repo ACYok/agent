@@ -90,7 +90,7 @@ python examples/mcp_demo_server.py
 | Phase 2 | 工作区工具（读/写/编辑文件、执行命令）、审批弹窗、工具卡片、工作区选择 | ✅ 完成 |
 | Phase 3 | MCP 接入（stdio server 配置、工具发现、审批） | ✅ 完成 |
 | Phase 4A | diff 视图、深色模式、交互修复 | ✅ 完成 |
-| Phase 4B | 打包 Windows 安装包（内置 Python 运行时 + electron-builder） | 🔧 进行中 |
+| Phase 4B | 打包 Windows 安装包（内置 Python 运行时 + electron-builder） | ✅ 完成 |
 
 ## 组成部件对照
 

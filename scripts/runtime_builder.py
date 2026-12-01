@@ -146,6 +146,11 @@ def _install_requirements(
 
 
 def _smoke_test(python_exe: Path, app_dir: Path) -> None:
+    bootstrap = (
+        "import sys, runpy; "
+        f"sys.path.insert(0, {str(app_dir)!r}); "
+        'runpy.run_module("bridge.main", run_name="__main__")'
+    )
     with tempfile.TemporaryDirectory() as tmp:
         env = {
             **os.environ,
@@ -153,7 +158,7 @@ def _smoke_test(python_exe: Path, app_dir: Path) -> None:
             "AGENT_DB_PATH": str(Path(tmp) / "sessions.db"),
         }
         proc = subprocess.run(
-            [str(python_exe), "-m", "bridge.main"],
+            [str(python_exe), "-c", bootstrap],
             cwd=app_dir,
             env=env,
             input="",

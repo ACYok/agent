@@ -35,6 +35,7 @@ describe("resolveBridgeLaunch", () => {
 
   it("uses the bundled runtime in packaged builds and ignores AGENT_PYTHON", () => {
     const resourcesPath = "C:\\Program Files\\Mini Agent\\resources";
+    const appDir = join(resourcesPath, "app");
     expect(
       resolveBridgeLaunch({
         isPackaged: true,
@@ -44,8 +45,11 @@ describe("resolveBridgeLaunch", () => {
       })
     ).toEqual({
       command: join(resourcesPath, "python", "python.exe"),
-      args: ["-m", "bridge.main"],
-      cwd: join(resourcesPath, "app"),
+      args: [
+        "-c",
+        `import sys, runpy; sys.path.insert(0, ${JSON.stringify(appDir)}); runpy.run_module("bridge.main", run_name="__main__")`
+      ],
+      cwd: appDir,
       pathPrefix: join(resourcesPath, "python")
     });
   });

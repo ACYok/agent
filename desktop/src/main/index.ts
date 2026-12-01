@@ -77,6 +77,7 @@ function startBridge(): void {
   });
   bridge = new PythonBridge({
     pythonBin: launch.command,
+    args: launch.args,
     cwd: launch.cwd,
     pathPrefix: launch.pathPrefix,
     dbPath: join(app.getPath("userData"), "sessions.db"),

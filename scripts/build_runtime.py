@@ -3,7 +3,9 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from scripts.runtime_builder import build_runtime
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.runtime_builder import build_runtime  # noqa: E402
 
 
 def main() -> None:

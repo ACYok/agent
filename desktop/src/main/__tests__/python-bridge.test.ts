@@ -5,6 +5,7 @@ import { PythonBridge, buildBridgeEnv } from "../python-bridge";
 function makeBridge(onError: (message: string) => void): PythonBridge {
   return new PythonBridge({
     pythonBin: "python",
+    args: ["-m", "bridge.main"],
     cwd: ".",
     pathPrefix: "",
     dbPath: ":memory:",

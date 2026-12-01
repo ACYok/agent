@@ -5,6 +5,7 @@ import type { AgentEvent, AgentRequest } from "../shared/protocol";
 
 export interface PythonBridgeOptions {
   pythonBin: string;
+  args: string[];
   cwd: string;
   pathPrefix: string;
   dbPath: string;
@@ -49,7 +50,7 @@ export class PythonBridge {
   constructor(private readonly options: PythonBridgeOptions) {}
 
   start(): void {
-    const child = spawn(this.options.pythonBin, ["-m", "bridge.main"], {
+    const child = spawn(this.options.pythonBin, this.options.args, {
       cwd: this.options.cwd,
       env: buildBridgeEnv(this.options)
     });
