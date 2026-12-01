@@ -1,7 +1,7 @@
 import { useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
 
 interface Props {
-  onSend: (text: string) => void;
+  onSend: (text: string) => boolean | Promise<boolean>;
   onStop: () => void;
   isStreaming: boolean;
 }
@@ -10,12 +10,15 @@ export function Composer({ onSend, onStop, isStreaming }: Props) {
   const [value, setValue] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const submit = (): void => {
+  const submit = async (): Promise<void> => {
     const text = value.trim();
     if (!text) {
       return;
     }
-    onSend(text);
+    const accepted = await onSend(text);
+    if (accepted === false) {
+      return;
+    }
     setValue("");
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
@@ -32,7 +35,7 @@ export function Composer({ onSend, onStop, isStreaming }: Props) {
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      submit();
+      void submit();
     }
   };
 
@@ -60,7 +63,9 @@ export function Composer({ onSend, onStop, isStreaming }: Props) {
           ) : (
             <button
               type="button"
-              onClick={submit}
+              onClick={() => {
+                void submit();
+              }}
               disabled={!value.trim()}
               className="rounded-full bg-[var(--accent)] px-4 py-1.5 text-sm text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
             >

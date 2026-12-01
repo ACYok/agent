@@ -79,12 +79,19 @@ export default function App() {
     useAgentStore.getState().newSession(workspace);
   };
 
-  const handleSend = (text: string): void => {
+  const handleSend = async (text: string): Promise<boolean> => {
     if (!activeSessionId) {
-      void startNewChat(text);
-      return;
+      const api = (window as unknown as { api?: DesktopApi }).api;
+      const workspace = await api?.pickWorkspace();
+      if (!workspace) {
+        return false;
+      }
+      pendingRef.current = text;
+      useAgentStore.getState().newSession(workspace);
+      return true;
     }
     useAgentStore.getState().sendTurn(text);
+    return true;
   };
 
   const activeSession = sessions.find(
@@ -132,7 +139,11 @@ export default function App() {
         )}
         <div className="flex-1 overflow-y-auto">
           {showWelcome ? (
-            <Welcome onSuggestion={handleSend} />
+            <Welcome
+              onSuggestion={(text) => {
+                void handleSend(text);
+              }}
+            />
           ) : (
             <MessageList messages={messages} streamingText={streamingText} />
           )}
@@ -155,13 +166,7 @@ export default function App() {
         settings={settings ?? EMPTY_SETTINGS}
         serverStatuses={mcpServers}
         onClose={() => setSettingsOpen(false)}
-        onSave={(next) => {
-          useAgentStore
-            .getState()
-            .saveSettings(next)
-            .then(() => setSettingsOpen(false))
-            .catch(() => undefined);
-        }}
+        onSave={(next) => useAgentStore.getState().saveSettings(next)}
         onReloadMcp={() => useAgentStore.getState().reloadMcp()}
       />
     </div>

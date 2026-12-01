@@ -23,4 +23,15 @@ describe("Composer", () => {
     fireEvent.keyDown(box, { key: "Enter", shiftKey: true });
     expect(onSend).not.toHaveBeenCalled();
   });
+
+  it("keeps input when sending is cancelled", async () => {
+    const onSend = vi.fn().mockResolvedValue(false);
+    render(<Composer onSend={onSend} onStop={vi.fn()} isStreaming={false} />);
+    const box = screen.getByRole("textbox") as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "你好" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(box.value).toBe("你好");
+  });
 });

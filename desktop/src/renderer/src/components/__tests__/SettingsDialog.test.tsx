@@ -67,4 +67,22 @@ describe("SettingsDialog MCP section", () => {
     const saved = onSave.mock.calls[0][0] as Settings;
     expect(saved.theme).toBe("dark");
   });
+
+  it("shows a save error and keeps the dialog open", async () => {
+    const onClose = vi.fn();
+    const onSave = vi.fn().mockRejectedValue(new Error("boom"));
+    render(
+      <SettingsDialog
+        open
+        settings={settings}
+        serverStatuses={[]}
+        onClose={onClose}
+        onSave={onSave}
+        onReloadMcp={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByText("保存"));
+    expect(await screen.findByText(/保存失败/)).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+  });
 });

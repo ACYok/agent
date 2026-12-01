@@ -11,7 +11,7 @@ interface Props {
   settings: Settings;
   serverStatuses: McpServerStatus[];
   onClose: () => void;
-  onSave: (settings: Settings) => void;
+  onSave: (settings: Settings) => Promise<void>;
   onReloadMcp: () => void;
 }
 
@@ -59,6 +59,8 @@ export function SettingsDialog({
   const [baseUrl, setBaseUrl] = useState(settings.baseUrl);
   const [model, setModel] = useState(settings.model);
   const [theme, setTheme] = useState<Theme>(settings.theme);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [mcpServers, setMcpServers] = useState<Record<string, McpServerConfig>>(
     settings.mcpServers
   );
@@ -75,6 +77,8 @@ export function SettingsDialog({
       setBaseUrl(settings.baseUrl);
       setModel(settings.model);
       setTheme(settings.theme);
+      setSaving(false);
+      setSaveError(null);
       setMcpServers(settings.mcpServers);
       setEditing(false);
     }
@@ -142,6 +146,19 @@ export function SettingsDialog({
       delete next[name];
       return next;
     });
+  };
+
+  const handleSave = async (): Promise<void> => {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await onSave({ ...settings, apiKey, baseUrl, model, theme, mcpServers });
+      onClose();
+    } catch (error) {
+      setSaveError(`保存失败: ${String(error)}`);
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -312,6 +329,9 @@ export function SettingsDialog({
           )}
         </div>
 
+        {saveError && (
+          <p className="text-sm text-red-600">{saveError}</p>
+        )}
         <div className="flex justify-end gap-2 pt-2">
           <button
             type="button"
@@ -322,12 +342,13 @@ export function SettingsDialog({
           </button>
           <button
             type="button"
-            onClick={() =>
-              onSave({ ...settings, apiKey, baseUrl, model, theme, mcpServers })
-            }
-            className="rounded-lg bg-[var(--accent)] px-4 py-2 text-sm text-white"
+            disabled={saving}
+            onClick={() => {
+              void handleSave();
+            }}
+            className="rounded-lg bg-[var(--accent)] px-4 py-2 text-sm text-white disabled:opacity-50"
           >
-            保存
+            {saving ? "保存中…" : "保存"}
           </button>
         </div>
       </div>
