@@ -6,14 +6,16 @@ interface PendingApproval {
   tool: string;
   arguments: Record<string, unknown>;
   preview: string;
+  diff?: string;
 }
 
 interface Props {
   pending: PendingApproval | null;
   onDecide: (decision: "allow_once" | "allow_session" | "deny") => void;
+  error?: string | null;
 }
 
-export function ApprovalDialog({ pending, onDecide }: Props) {
+export function ApprovalDialog({ pending, onDecide, error }: Props) {
   useEffect(() => {
     if (!pending) {
       return;
@@ -38,9 +40,29 @@ export function ApprovalDialog({ pending, onDecide }: Props) {
         <p className="text-sm text-[var(--muted)]">
           工具：<span className="font-mono text-[var(--text)]">{pending.tool}</span>
         </p>
-        <pre className="max-h-60 overflow-auto whitespace-pre-wrap rounded-lg bg-[var(--code)] p-3 text-xs text-[var(--text)]">
-          {pending.preview}
-        </pre>
+        {pending.diff ? (
+          <div className="max-h-60 overflow-auto whitespace-pre-wrap rounded-lg bg-[var(--code)] p-3 font-mono text-xs">
+            {pending.diff.split("\n").map((line, index) => (
+              <div
+                key={index}
+                className={
+                  line.startsWith("+")
+                    ? "text-green-600"
+                    : line.startsWith("-")
+                      ? "text-red-600"
+                      : "text-[var(--muted)]"
+                }
+              >
+                {line || " "}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <pre className="max-h-60 overflow-auto whitespace-pre-wrap rounded-lg bg-[var(--code)] p-3 text-xs text-[var(--text)]">
+            {pending.preview}
+          </pre>
+        )}
+        {error && <p className="text-sm text-red-600">{error}</p>}
         <div className="flex justify-end gap-2">
           <button
             type="button"

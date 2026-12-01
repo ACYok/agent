@@ -145,6 +145,7 @@ export default function App() {
       </main>
       <ApprovalDialog
         pending={pendingApproval}
+        error={error}
         onDecide={(decision) =>
           useAgentStore.getState().respondApproval(decision)
         }

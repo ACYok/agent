@@ -22,6 +22,7 @@ interface PendingApproval {
   tool: string;
   arguments: Record<string, unknown>;
   preview: string;
+  diff?: string;
 }
 
 interface AgentState {
@@ -244,7 +245,8 @@ export const useAgentStore = create<AgentState>((set, get) => ({
               callId: event.call_id,
               tool: event.tool,
               arguments: event.arguments,
-              preview: event.preview
+              preview: event.preview,
+              diff: event.diff
             }
           });
         }
@@ -342,7 +344,12 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       return;
     }
     send({ id: pending.id, type: "approval.response", decision });
-    set({ pendingApproval: null });
+    set({
+      messages: updateLastToolCard(get().messages, pending.callId, {
+        status: "running"
+      }),
+      pendingApproval: null
+    });
   },
 
   reloadMcp: () => {

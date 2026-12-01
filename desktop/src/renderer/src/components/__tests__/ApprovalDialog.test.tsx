@@ -31,4 +31,26 @@ describe("ApprovalDialog", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onDecide).toHaveBeenCalledWith("deny");
   });
+
+  it("renders diff lines with colors", () => {
+    render(
+      <ApprovalDialog
+        pending={{ ...pending, diff: "+added\n-removed" }}
+        onDecide={vi.fn()}
+      />
+    );
+    expect(screen.getByText("+added").className).toContain("text-green-600");
+    expect(screen.getByText("-removed").className).toContain("text-red-600");
+  });
+
+  it("shows an error message", () => {
+    render(
+      <ApprovalDialog
+        pending={pending}
+        onDecide={vi.fn()}
+        error="无效的审批响应"
+      />
+    );
+    expect(screen.getByText("无效的审批响应")).toBeTruthy();
+  });
 });

@@ -167,4 +167,41 @@ describe("agentStore.applyEvent", () => {
       { name: "demo", status: "ready", tools: 2 },
     ]);
   });
+
+  it("marks the card running after an approval decision", () => {
+    useAgentStore.setState({
+      activeSessionId: "s1",
+      messages: [
+        {
+          id: "m1",
+          role: "tool",
+          content: "",
+          callId: "c1",
+          name: "write_file",
+          arguments: {},
+          status: "awaiting_approval",
+        },
+      ],
+      pendingApproval: {
+        id: "a1",
+        callId: "c1",
+        tool: "write_file",
+        arguments: {},
+        preview: "",
+      },
+    });
+    useAgentStore.getState().respondApproval("allow_once");
+    const state = useAgentStore.getState();
+    expect(state.messages[0].status).toBe("running");
+    expect(state.pendingApproval).toBeNull();
+  });
+
+  it("stores diff from approval request", () => {
+    useAgentStore.setState({ activeSessionId: "s1", messages: [] });
+    useAgentStore.getState().applyEvent({
+      type: "approval.request", id: "a1", session_id: "s1", call_id: "c1",
+      tool: "write_file", arguments: {}, preview: "p", diff: "+hello",
+    } as never);
+    expect(useAgentStore.getState().pendingApproval?.diff).toBe("+hello");
+  });
 });

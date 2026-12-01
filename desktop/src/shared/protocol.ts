@@ -114,6 +114,7 @@ export type AgentEvent =
       tool: string;
       arguments: Record<string, unknown>;
       preview: string;
+      diff?: string;
     }
   | { type: "mcp.servers"; servers: McpServerStatus[] }
   | { type: "error"; id?: string; message: string };
