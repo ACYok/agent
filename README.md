@@ -3,7 +3,7 @@
 一个从零手写、用于学习 agent 原理的项目，包含两个可运行形态：
 
 - **CLI 版**：Python 命令行 agent，手写 tool-use 循环，带计算器与查时间工具
-- **桌面版**：Electron + React 界面（DeepSeek 风格），通过 stdio JSONL 驱动同一套 Python agent 核心；支持工作区文件操作、命令执行与 MCP 工具（危险操作需审批）
+- **桌面版**：Electron + React 界面（DeepSeek 风格），通过 stdio JSONL 驱动同一套 Python agent 核心；支持工作区文件操作、命令执行与 MCP 工具（危险操作需审批），并提供审批 diff 视图与三档主题
 
 不依赖任何 agent 框架，核心循环、工具协议、消息转换都是手写的。
 
@@ -52,6 +52,8 @@ npm run dev
 - Python 解释器：默认 PATH 上的 `python`，可用 `AGENT_PYTHON` 指定
 - 工作区：新建对话时选择目录（默认上次目录）；所有文件与命令操作限制在该目录内
 - MCP：设置页添加本地 stdio 服务器（命令/参数/环境变量），自动发现工具；工具调用默认需审批
+- 主题：亮色 / 深色 / 跟随系统，在设置中切换并持久化
+- 审批 diff：写文件、编辑文件时在审批弹窗中展示改动（`+/-` 着色）
 
 ### MCP 示例
 
@@ -71,6 +73,8 @@ python examples/mcp_demo_server.py
 | Phase 1 | 桌面端骨架：Electron 壳、Python 桥接、流式聊天、会话持久化、设置 | ✅ 完成 |
 | Phase 2 | 工作区工具（读/写/编辑文件、执行命令）、审批弹窗、工具卡片、工作区选择 | ✅ 完成 |
 | Phase 3 | MCP 接入（stdio server 配置、工具发现、审批） | ✅ 完成 |
+| Phase 4A | diff 视图、深色模式、交互修复 | ✅ 完成 |
+| Phase 4B | 打包安装包（PyInstaller + electron-builder） | 未开始 |
 | Phase 4 | 打包安装包、深色模式、diff 视图、错误态打磨 | 未开始 |
 
 ## 组成部件对照
