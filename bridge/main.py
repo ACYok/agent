@@ -31,6 +31,7 @@ def iter_lines(stream: Iterable[str]) -> Iterator[str]:
 
 
 def main() -> None:
+    print(f"[bridge] python={sys.executable}", file=sys.stderr, flush=True)
     load_dotenv()
     writer = JsonLineWriter(sys.stdout)
     try:
