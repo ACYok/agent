@@ -6,7 +6,8 @@ import type { Settings } from "../shared/protocol";
 const DEFAULTS = {
   baseUrl: "https://api.deepseek.com/v1",
   model: "deepseek-chat",
-  lastWorkspace: ""
+  lastWorkspace: "",
+  mcpServers: {} as Record<string, never>
 };
 
 interface StoredSettings {
@@ -14,6 +15,7 @@ interface StoredSettings {
   baseUrl: string;
   model: string;
   lastWorkspace?: string;
+  mcpServers?: Record<string, unknown>;
 }
 
 function settingsPath(): string {
@@ -35,7 +37,8 @@ export function readSettings(): Settings {
       apiKey,
       baseUrl: stored.baseUrl || DEFAULTS.baseUrl,
       model: stored.model || DEFAULTS.model,
-      lastWorkspace: stored.lastWorkspace || ""
+      lastWorkspace: stored.lastWorkspace || "",
+      mcpServers: (stored.mcpServers as Settings["mcpServers"]) || {}
     };
   } catch (error) {
     console.error("读取设置失败", error);
@@ -46,7 +49,8 @@ export function readSettings(): Settings {
 export function mergeSettings(previous: Settings, saved: Settings): Settings {
   return {
     ...saved,
-    lastWorkspace: saved.lastWorkspace || previous.lastWorkspace
+    lastWorkspace: saved.lastWorkspace || previous.lastWorkspace,
+    mcpServers: saved.mcpServers ?? previous.mcpServers
   };
 }
 
@@ -62,7 +66,8 @@ export function writeSettings(settings: Settings): void {
         apiKeyEnc,
         baseUrl: settings.baseUrl,
         model: settings.model,
-        lastWorkspace: settings.lastWorkspace
+        lastWorkspace: settings.lastWorkspace,
+        mcpServers: settings.mcpServers
       },
       null,
       2

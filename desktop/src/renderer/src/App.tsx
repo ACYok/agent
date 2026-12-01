@@ -12,7 +12,8 @@ const EMPTY_SETTINGS: Settings = {
   apiKey: "",
   baseUrl: "https://api.deepseek.com/v1",
   model: "deepseek-chat",
-  lastWorkspace: ""
+  lastWorkspace: "",
+  mcpServers: {}
 };
 
 export default function App() {

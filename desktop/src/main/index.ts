@@ -79,7 +79,8 @@ function startBridge(): void {
           id: randomUUID(),
           type: "settings.update",
           model: readSettings().model,
-          max_steps: 8
+          max_steps: 8,
+          mcp_servers: readSettings().mcpServers
         });
       }
       deliverEvent(event);
@@ -129,7 +130,8 @@ app.whenReady().then(() => {
         id: randomUUID(),
         type: "settings.update",
         model: merged.model,
-        max_steps: 8
+        max_steps: 8,
+        mcp_servers: merged.mcpServers
       });
     }
   });

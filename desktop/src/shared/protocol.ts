@@ -6,11 +6,32 @@ export interface SessionMeta {
   updated_at: string;
 }
 
+export interface McpServerConfig {
+  command: string;
+  args: string[];
+  env: Record<string, string>;
+  enabled: boolean;
+}
+
+export type McpServerStatusValue =
+  | "ready"
+  | "error"
+  | "disabled"
+  | "connecting";
+
+export interface McpServerStatus {
+  name: string;
+  status: McpServerStatusValue;
+  tools: number;
+  error?: string;
+}
+
 export interface Settings {
   apiKey: string;
   baseUrl: string;
   model: string;
   lastWorkspace: string;
+  mcpServers: Record<string, McpServerConfig>;
 }
 
 export interface StoredMessage {
@@ -49,7 +70,14 @@ export type AgentRequest =
   | { id: string; type: "turn.start"; session_id: string; text: string }
   | { id: string; type: "turn.cancel"; session_id: string }
   | { id: string; type: "approval.response"; decision: string }
-  | { id: string; type: "settings.update"; model?: string; max_steps?: number };
+  | { id: string; type: "mcp.reload" }
+  | {
+      id: string;
+      type: "settings.update";
+      model?: string;
+      max_steps?: number;
+      mcp_servers?: Record<string, McpServerConfig>;
+    };
 
 export type AgentEvent =
   | { type: "ready" }
@@ -84,6 +112,7 @@ export type AgentEvent =
       arguments: Record<string, unknown>;
       preview: string;
     }
+  | { type: "mcp.servers"; servers: McpServerStatus[] }
   | { type: "error"; id?: string; message: string };
 
 export interface DesktopApi {
