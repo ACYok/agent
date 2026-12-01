@@ -103,3 +103,20 @@ def test_trim_never_orphans_tool_messages():
                 prior.role == "assistant" and prior.tool_calls
                 for prior in trimmed[:index]
             )
+
+
+def test_trim_preserves_tool_pair_order():
+    from context.conversation import trim_messages
+
+    messages = [
+        Message(role="user", content="q1"),
+        Message(
+            role="assistant",
+            content=None,
+            tool_calls=[ToolCall(id="c1", name="echo", arguments={})],
+        ),
+        Message(role="tool", content="hello", tool_call_id="c1"),
+        Message(role="user", content="q2"),
+    ]
+    trimmed = trim_messages("系统", messages)
+    assert [m.role for m in trimmed] == ["system", "user", "assistant", "tool", "user"]

@@ -60,7 +60,6 @@ def trim_messages(
         size = sum(_message_size(message) for message in group)
         if kept and total + size > budget:
             break
-        kept.extend(group)
+        kept = group + kept
         total += size
-    kept.reverse()
     return [Message(role="system", content=system_prompt), *kept]
