@@ -1,0 +1,58 @@
+import sys
+from pathlib import Path
+
+from bridge.mcp_manager import McpManager
+
+DEMO_SERVER = str(Path(__file__).resolve().parents[2] / "examples" / "mcp_demo_server.py")
+
+
+def _config(command, args, enabled=True):
+    return {"command": command, "args": args, "env": {}, "enabled": enabled}
+
+
+def test_manager_discovers_and_calls_demo_server():
+    events = []
+    manager = McpManager(events.append)
+    manager.reload({"demo": _config(sys.executable, [DEMO_SERVER])})
+    try:
+        manager.wait_ready(timeout=30)
+        names = {info.namespaced for info in manager.tools()}
+        assert "demo__echo" in names
+        assert "demo__add" in names
+        assert manager.call("demo__echo", {"text": "hi"}) == "hi"
+        assert manager.call("demo__add", {"a": 1, "b": 2}) == "3"
+        status = manager.status()[0]
+        assert status["status"] == "ready"
+        assert status["tools"] == 2
+        assert any(e["type"] == "mcp.servers" for e in events)
+    finally:
+        manager.stop()
+
+
+def test_bad_command_marks_error_without_raising():
+    manager = McpManager(lambda event: None)
+    manager.reload(
+        {"bad": _config("definitely-not-a-real-command-xyz", []),
+         "demo": _config(sys.executable, [DEMO_SERVER])}
+    )
+    try:
+        manager.wait_ready(timeout=30)
+        statuses = {s["name"]: s for s in manager.status()}
+        assert statuses["bad"]["status"] == "error"
+        assert statuses["bad"]["error"]
+        assert statuses["demo"]["status"] == "ready"
+        names = {info.namespaced for info in manager.tools()}
+        assert "demo__echo" in names
+    finally:
+        manager.stop()
+
+
+def test_disabled_server_not_started():
+    manager = McpManager(lambda event: None)
+    manager.reload({"demo": _config(sys.executable, [DEMO_SERVER], enabled=False)})
+    try:
+        manager.wait_ready(timeout=5)
+        assert manager.status()[0]["status"] == "disabled"
+        assert manager.tools() == []
+    finally:
+        manager.stop()
