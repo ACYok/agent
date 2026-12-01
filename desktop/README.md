@@ -50,6 +50,19 @@ AGENT_PYTHON=D:/path/to/python.exe npm run dev
 - 路径逃逸（`../`、符号链接）会被拒绝
 - 工具调用过程以卡片展示：运行中 / 等待审批 / 成功 / 失败 / 已拒绝 / 已取消
 
+## MCP 服务器（Phase 3）
+
+在设置弹窗的「MCP 服务器」区块添加本地 stdio 服务器：
+
+- 填写名称、命令、参数（每行一个）、环境变量（每行 `KEY=VALUE`）
+- 保存后自动连接并发现工具，工具以 `server__tool` 命名
+- 状态：「连接中 / 运行中 / 启动失败 / 已停用」，可启用停用、编辑、删除、手动「刷新工具」
+- MCP 工具调用默认需要审批（与写文件/命令一致，支持「本会话允许」）
+- 子进程不继承敏感环境变量（名称含 `KEY/TOKEN/SECRET/PASSWORD` 等及 `DEEPSEEK_*`）
+- 环境变量以明文保存在 `settings.json`，请勿放置长期密钥
+
+示例：命令 `python`，参数 `examples/mcp_demo_server.py`（仓库自带，提供 `echo`、`add` 两个工具）。
+
 ## 测试
 
 ```bash
