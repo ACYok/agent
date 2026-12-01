@@ -4,17 +4,17 @@ import uuid
 from dataclasses import asdict
 from typing import Callable
 
+from bridge.mcp_manager import McpManager
 from bridge.sessions import Session, SessionStore
 from context.conversation import Conversation
 from core.agent import Agent
 from core.types import Message, ToolCall
 from tools.builtin import create_builtin_registry
-from tools.registry import ToolRegistry
+from tools.registry import Tool, ToolRegistry
 from tools.shell import create_shell_tools
 from tools.workspace import create_workspace_tools
 
 AUTO_APPROVED = {"list_dir", "read_file", "calculator", "get_current_time"}
-SESSION_ALLOWED_TOOLS = {"write_file", "edit_file"}
 
 
 class _PendingApproval:
@@ -48,6 +48,7 @@ class BridgeService:
         emit: Callable[[dict], None],
         system_prompt: str,
         max_steps: int = 8,
+        mcp_manager: McpManager | None = None,
     ) -> None:
         self.store = store
         self.llm = llm
@@ -62,6 +63,9 @@ class BridgeService:
         self._approval_allowed: set[tuple[str, str]] = set()
         self._allowed_commands: set[tuple[str, str]] = set()
         self._pending_approvals: dict[str, _PendingApproval] = {}
+        self.mcp_manager = mcp_manager or McpManager(self.emit)
+        self._mcp_configs: dict = {}
+        self._mcp_reload_pending = False
 
     def handle(self, request: dict) -> None:
         if not isinstance(request, dict):
@@ -130,6 +134,11 @@ class BridgeService:
                 self.llm.model = request["model"]
             if "max_steps" in request:
                 self.max_steps = int(request["max_steps"])
+            if "mcp_servers" in request:
+                configs = request.get("mcp_servers") or {}
+                if configs != self._mcp_configs:
+                    self._mcp_configs = configs
+                    self._schedule_mcp_reload()
         else:
             self.emit(
                 {
@@ -138,6 +147,16 @@ class BridgeService:
                     "message": f"未知请求类型: {kind}",
                 }
             )
+
+    def reload_mcp(self) -> None:
+        self._schedule_mcp_reload()
+
+    def _schedule_mcp_reload(self) -> None:
+        with self._lock:
+            if self._active is not None:
+                self._mcp_reload_pending = True
+                return
+        self.mcp_manager.reload(self._mcp_configs)
 
     def start_turn(self, request: dict) -> None:
         if not isinstance(request, dict) or not request.get("session_id"):
@@ -221,10 +240,7 @@ class BridgeService:
         arguments = call.arguments
         if name in AUTO_APPROVED:
             return True
-        if name in SESSION_ALLOWED_TOOLS and (
-            session_id,
-            name,
-        ) in self._approval_allowed:
+        if (session_id, name) in self._approval_allowed:
             return True
         if (
             name == "run_command"
@@ -256,12 +272,12 @@ class BridgeService:
             self._pending_approvals.pop(request_id, None)
         decision = pending.decision or "deny"
         if decision == "allow_session":
-            if name in SESSION_ALLOWED_TOOLS:
-                self._approval_allowed.add((session_id, name))
-            elif name == "run_command":
+            if name == "run_command":
                 self._allowed_commands.add(
                     (session_id, str(arguments.get("command", "")))
                 )
+            else:
+                self._approval_allowed.add((session_id, name))
             return True
         return decision == "allow_once"
 
@@ -299,6 +315,19 @@ class BridgeService:
                 workspace
             ):
                 registry.register(tool)
+            for info in self.mcp_manager.tools():
+                registry.register(
+                    Tool(
+                        name=info.namespaced,
+                        description=info.description,
+                        parameters=info.parameters,
+                        func=(
+                            lambda namespaced: lambda **kwargs: self.mcp_manager.call(
+                                namespaced, kwargs
+                            )
+                        )(info.namespaced),
+                    )
+                )
             agent = Agent(
                 llm=self.llm,
                 tools=registry,
@@ -372,3 +401,7 @@ class BridgeService:
                 self._active = None
                 self._active_session = None
                 self._thread = None
+                pending = self._mcp_reload_pending
+                self._mcp_reload_pending = False
+            if pending:
+                self.mcp_manager.reload(self._mcp_configs)

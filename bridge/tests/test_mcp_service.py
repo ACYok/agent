@@ -1,0 +1,149 @@
+import threading
+
+from bridge.mcp_manager import McpToolInfo
+from bridge.sessions import SessionStore
+from bridge.service import BridgeService
+from core.types import LLMResponse, ToolCall
+from llm.client import StreamDone
+
+
+class FakeMcpManager:
+    def __init__(self):
+        self.reloads = []
+        self.calls = []
+
+    def reload(self, configs):
+        self.reloads.append(configs)
+
+    def wait_ready(self, timeout=20.0):
+        return None
+
+    def tools(self):
+        return [
+            McpToolInfo(
+                namespaced="demo__echo",
+                server="demo",
+                name="echo",
+                description="回显",
+                parameters={
+                    "type": "object",
+                    "properties": {"text": {"type": "string"}},
+                    "required": ["text"],
+                },
+            )
+        ]
+
+    def call(self, namespaced, arguments):
+        self.calls.append((namespaced, arguments))
+        return str(arguments.get("text", ""))
+
+    def status(self):
+        return []
+
+    def stop(self):
+        return None
+
+
+class ToolLLM:
+    model = "deepseek-chat"
+
+    def __init__(self, call):
+        self.call = call
+        self.step = 0
+
+    def complete_stream(self, messages, tools):
+        if self.step == 0:
+            self.step += 1
+            yield StreamDone(LLMResponse(None, [self.call]))
+        else:
+            yield StreamDone(LLMResponse("done", []))
+
+
+def _service(tmp_path, llm):
+    events = []
+    manager = FakeMcpManager()
+    service = BridgeService(
+        store=SessionStore(str(tmp_path / "s.db")),
+        llm=llm,
+        emit=events.append,
+        system_prompt="系统提示",
+        mcp_manager=manager,
+    )
+    workspace = tmp_path / "ws"
+    workspace.mkdir(exist_ok=True)
+    session = service.store.create(str(workspace))
+    return service, events, session, manager
+
+
+def _wait_for(events, event_type):
+    for _ in range(50):
+        found = [e for e in events if e["type"] == event_type]
+        if found:
+            return found
+        threading.Event().wait(0.05)
+    return []
+
+
+def test_mcp_tool_requires_approval_and_executes(tmp_path):
+    call = ToolCall(id="c1", name="demo__echo", arguments={"text": "hi"})
+    service, events, session, manager = _service(tmp_path, ToolLLM(call))
+    service.start_turn({"id": "r1", "type": "turn.start", "session_id": session.id, "text": "回显"})
+    request = _wait_for(events, "approval.request")[0]
+    service.respond_approval({"id": request["id"], "decision": "allow_once"})
+    service.wait_idle(timeout=5)
+    assert manager.calls == [("demo__echo", {"text": "hi"})]
+    results = [e for e in events if e["type"] == "tool.result"]
+    assert results[0]["status"] == "ok"
+    assert results[0]["output"] == "hi"
+
+
+def test_mcp_tool_denied_does_not_call(tmp_path):
+    call = ToolCall(id="c1", name="demo__echo", arguments={"text": "hi"})
+    service, events, session, manager = _service(tmp_path, ToolLLM(call))
+    service.start_turn({"id": "r1", "type": "turn.start", "session_id": session.id, "text": "回显"})
+    request = _wait_for(events, "approval.request")[0]
+    service.respond_approval({"id": request["id"], "decision": "deny"})
+    service.wait_idle(timeout=5)
+    assert manager.calls == []
+    results = [e for e in events if e["type"] == "tool.result"]
+    assert results[0]["status"] == "denied"
+
+
+def test_settings_update_only_reloads_on_change(tmp_path):
+    service, events, session, manager = _service(
+        tmp_path, ToolLLM(ToolCall(id="c1", name="demo__echo", arguments={"text": "x"}))
+    )
+    config = {"demo": {"command": "python", "args": [], "env": {}, "enabled": True}}
+    service.handle({"id": "s1", "type": "settings.update", "mcp_servers": config})
+    service.handle({"id": "s2", "type": "settings.update", "mcp_servers": config})
+    assert manager.reloads == [config]
+
+
+def test_reload_deferred_while_turn_active(tmp_path):
+    class SlowLLM:
+        model = "deepseek-chat"
+
+        def __init__(self):
+            self.started = threading.Event()
+            self.release = threading.Event()
+
+        def complete_stream(self, messages, tools):
+            self.started.set()
+            self.release.wait(timeout=5)
+            yield StreamDone(LLMResponse("done", []))
+
+    llm = SlowLLM()
+    service, events, session, manager = _service(tmp_path, llm)
+    service.start_turn({"id": "r1", "type": "turn.start", "session_id": session.id, "text": "等"})
+    assert llm.started.wait(timeout=5)
+    service.handle(
+        {
+            "id": "s1",
+            "type": "settings.update",
+            "mcp_servers": {"demo": {"command": "python", "args": [], "env": {}, "enabled": True}},
+        }
+    )
+    assert manager.reloads == []
+    llm.release.set()
+    service.wait_idle(timeout=5)
+    assert len(manager.reloads) == 1

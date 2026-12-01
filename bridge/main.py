@@ -71,6 +71,8 @@ def main() -> None:
                 service.cancel(request.get("session_id", ""))
             elif kind == "approval.response":
                 service.respond_approval(request)
+            elif kind == "mcp.reload":
+                service.reload_mcp()
             else:
                 service.handle(request)
         except Exception as exc:
