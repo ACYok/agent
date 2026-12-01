@@ -53,7 +53,21 @@ def patch_pth(text: str) -> str:
 
 
 def runtime_ready(python_dir: Path) -> bool:
-    return (python_dir / "python.exe").exists()
+    return (
+        (python_dir / "python.exe").exists()
+        and any(python_dir.glob("python3*.zip"))
+        and any(python_dir.glob("python3*._pth"))
+    )
+
+
+def valid_pip_script(path: Path) -> bool:
+    if not path.exists():
+        return False
+    try:
+        compile(path.read_text(encoding="utf-8"), str(path), "exec")
+    except (OSError, SyntaxError, UnicodeDecodeError):
+        return False
+    return True
 
 
 def copy_app_sources(src_root: Path, dest_root: Path) -> None:
@@ -118,8 +132,10 @@ def _ensure_pip(python_exe: Path, cache_dir: Path) -> None:
     if probe.returncode == 0:
         return
     get_pip = cache_dir / "get-pip.py"
-    if not get_pip.exists():
-        _download(GET_PIP_URL, get_pip)
+    if not valid_pip_script(get_pip):
+        tmp_path = cache_dir / "get-pip.py.tmp"
+        _download(GET_PIP_URL, tmp_path)
+        tmp_path.replace(get_pip)
     subprocess.run(
         [str(python_exe), str(get_pip), "--no-warn-script-location"], check=True
     )

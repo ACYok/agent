@@ -7,6 +7,7 @@ from scripts.runtime_builder import (
     patch_pth,
     runtime_ready,
     runtime_requirements,
+    valid_pip_script,
 )
 
 
@@ -40,10 +41,24 @@ def test_patch_pth_is_idempotent():
     assert patch_pth(once) == once
 
 
-def test_runtime_ready_requires_python_exe(tmp_path):
+def test_runtime_ready_requires_exe_stdlib_and_pth(tmp_path):
     assert runtime_ready(tmp_path) is False
     (tmp_path / "python.exe").write_bytes(b"")
+    assert runtime_ready(tmp_path) is False
+    (tmp_path / "python312.zip").write_bytes(b"")
+    assert runtime_ready(tmp_path) is False
+    (tmp_path / "python312._pth").write_text("python312.zip\n", encoding="utf-8")
     assert runtime_ready(tmp_path) is True
+
+
+def test_valid_pip_script_rejects_broken_cache(tmp_path):
+    broken = tmp_path / "get-pip.py"
+    broken.write_text("def broken(:\n", encoding="utf-8")
+    assert valid_pip_script(broken) is False
+    broken.write_text("print('ok')\n", encoding="utf-8")
+    assert valid_pip_script(broken) is True
+    broken.unlink()
+    assert valid_pip_script(broken) is False
 
 
 def test_copy_app_sources_skips_tests_and_pycache(tmp_path):
