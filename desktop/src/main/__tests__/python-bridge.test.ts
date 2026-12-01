@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { PythonBridge } from "../python-bridge";
+import { delimiter } from "path";
+import { PythonBridge, buildBridgeEnv } from "../python-bridge";
 
 function makeBridge(onError: (message: string) => void): PythonBridge {
   return new PythonBridge({
     pythonBin: "python",
-    repoRoot: ".",
+    cwd: ".",
+    pathPrefix: "",
     dbPath: ":memory:",
     apiKey: "k",
     baseUrl: "https://api.deepseek.com/v1",
@@ -36,3 +38,35 @@ describe("PythonBridge.send", () => {
     expect(onError).toHaveBeenCalled();
   });
 });
+
+describe("buildBridgeEnv", () => {
+  const options = {
+    apiKey: "k",
+    baseUrl: "https://api.deepseek.com/v1",
+    model: "deepseek-chat",
+    dbPath: ":memory:",
+    pathPrefix: "C:\\py"
+  };
+
+  it("prefixes PATH with the bundled runtime", () => {
+    const env = buildBridgeEnv(options, { PATH: "C:\\Windows" });
+    expect(env.PATH).toBe(`C:\\py${delimiter}C:\\Windows`);
+    expect(env.DEEPSEEK_API_KEY).toBe("k");
+    expect(env.AGENT_DB_PATH).toBe(":memory:");
+    expect(env.PYTHONIOENCODING).toBe("utf-8");
+  });
+
+  it("leaves PATH untouched when there is no prefix", () => {
+    const env = buildBridgeEnv(
+      { ...options, pathPrefix: "" },
+      { PATH: "C:\\Windows" }
+    );
+    expect(env.PATH).toBe("C:\\Windows");
+  });
+
+  it("sets PATH to the prefix when the base env has none", () => {
+    const env = buildBridgeEnv(options, {});
+    expect(env.PATH).toBe("C:\\py");
+  });
+});
+

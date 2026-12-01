@@ -1,10 +1,12 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "child_process";
 import { LineBuffer } from "../shared/line-buffer";
+import { withPathPrefix } from "./launch";
 import type { AgentEvent, AgentRequest } from "../shared/protocol";
 
 export interface PythonBridgeOptions {
   pythonBin: string;
-  repoRoot: string;
+  cwd: string;
+  pathPrefix: string;
   dbPath: string;
   apiKey: string;
   baseUrl: string;
@@ -12,6 +14,33 @@ export interface PythonBridgeOptions {
   onEvent: (event: AgentEvent) => void;
   onError: (message: string) => void;
 }
+
+export interface BridgeEnvOptions {
+  apiKey: string;
+  baseUrl: string;
+  model: string;
+  dbPath: string;
+  pathPrefix: string;
+}
+
+export function buildBridgeEnv(
+  options: BridgeEnvOptions,
+  baseEnv: NodeJS.ProcessEnv = process.env
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    ...baseEnv,
+    DEEPSEEK_API_KEY: options.apiKey,
+    DEEPSEEK_BASE_URL: options.baseUrl,
+    DEEPSEEK_MODEL: options.model,
+    AGENT_DB_PATH: options.dbPath,
+    PYTHONIOENCODING: "utf-8"
+  };
+  if (options.pathPrefix) {
+    env.PATH = withPathPrefix(options.pathPrefix, baseEnv.PATH);
+  }
+  return env;
+}
+
 
 export class PythonBridge {
   private child: ChildProcessWithoutNullStreams | null = null;
@@ -21,15 +50,8 @@ export class PythonBridge {
 
   start(): void {
     const child = spawn(this.options.pythonBin, ["-m", "bridge.main"], {
-      cwd: this.options.repoRoot,
-      env: {
-        ...process.env,
-        DEEPSEEK_API_KEY: this.options.apiKey,
-        DEEPSEEK_BASE_URL: this.options.baseUrl,
-        DEEPSEEK_MODEL: this.options.model,
-        AGENT_DB_PATH: this.options.dbPath,
-        PYTHONIOENCODING: "utf-8"
-      }
+      cwd: this.options.cwd,
+      env: buildBridgeEnv(this.options)
     });
     this.child = child;
 

@@ -1,5 +1,5 @@
 import { app, shell, BrowserWindow, ipcMain, dialog } from "electron";
-import { join, resolve } from "path";
+import { join } from "path";
 import { randomUUID } from "crypto";
 import { electronApp, optimizer, is } from "@electron-toolkit/utils";
 import icon from "../../resources/icon.png?asset";
@@ -7,7 +7,10 @@ import { PythonBridge } from "./python-bridge";
 import { readSettings, writeSettings, mergeSettings } from "./settings";
 import { PendingEvents } from "../shared/pending-events";
 import { isAllowedNavigation, isExternalHttpUrl } from "./navigation";
+import { resolveBridgeLaunch, resolveUserDataPath } from "./launch";
 import type { AgentEvent, AgentRequest, Settings } from "../shared/protocol";
+
+app.setPath("userData", resolveUserDataPath(app.getPath("appData")));
 
 let mainWindow: BrowserWindow | null = null;
 let bridge: PythonBridge | null = null;
@@ -66,9 +69,16 @@ function createWindow(): void {
 
 function startBridge(): void {
   const settings = readSettings();
+  const launch = resolveBridgeLaunch({
+    isPackaged: app.isPackaged,
+    resourcesPath: process.resourcesPath,
+    appPath: app.getAppPath(),
+    envPython: process.env.AGENT_PYTHON
+  });
   bridge = new PythonBridge({
-    pythonBin: process.env.AGENT_PYTHON ?? "python",
-    repoRoot: resolve(app.getAppPath(), ".."),
+    pythonBin: launch.command,
+    cwd: launch.cwd,
+    pathPrefix: launch.pathPrefix,
     dbPath: join(app.getPath("userData"), "sessions.db"),
     apiKey: settings.apiKey,
     baseUrl: settings.baseUrl,
