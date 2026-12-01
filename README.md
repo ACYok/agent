@@ -55,6 +55,22 @@ npm run dev
 - 主题：亮色 / 深色 / 跟随系统，在设置中切换并持久化
 - 审批 diff：写文件、编辑文件时在审批弹窗中展示改动（`+/-` 着色）
 
+### 打包 Windows 安装包
+
+构建机需要 Node.js、npm 与 Python 3.x（仅构建时需要，装好后的用户不需要 Python）：
+
+```bash
+cd desktop
+npm run dist:win
+```
+
+产物为 `desktop/dist/MiniAgentSetup-1.0.0.exe`。安装包内置 Python 3.12.8 运行时与依赖（`resources/python`），桥进程与 MCP 服务器（命令写 `python`）都使用它；Python 源码位于 `resources/app`。
+
+- 安装包未签名，首次运行会有 SmartScreen 提示：点「更多信息 → 仍要运行」
+- 安装目录可自选，默认创建桌面快捷方式
+- 卸载不会删除用户数据（`%APPDATA%\desktop` 下的会话与设置）
+- 构建脚本把运行时缓存在 `scripts/cache/`、产出在 `scripts/runtime/`，重复构建会复用缓存
+
 ### MCP 示例
 
 仓库自带一个极简 MCP server：
@@ -74,7 +90,7 @@ python examples/mcp_demo_server.py
 | Phase 2 | 工作区工具（读/写/编辑文件、执行命令）、审批弹窗、工具卡片、工作区选择 | ✅ 完成 |
 | Phase 3 | MCP 接入（stdio server 配置、工具发现、审批） | ✅ 完成 |
 | Phase 4A | diff 视图、深色模式、交互修复 | ✅ 完成 |
-| Phase 4B | 打包安装包（PyInstaller + electron-builder） | 未开始 |
+| Phase 4B | 打包 Windows 安装包（内置 Python 运行时 + electron-builder） | 🔧 进行中 |
 
 ## 组成部件对照
 
@@ -113,7 +129,7 @@ npm test
 npm run build
 ```
 
-Python 测试约 53 个，桌面端 17 个，全部离线运行（用假模型驱动循环），不需要网络或 key。
+Python 测试约 119 个，桌面端 57 个，全部离线运行（用假模型驱动循环），不需要网络或 key。
 
 ## 换模型 / 换平台
 

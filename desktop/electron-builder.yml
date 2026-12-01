@@ -1,7 +1,12 @@
-appId: com.electron.app
-productName: desktop
+appId: com.studyspace.agent
+productName: Mini Agent
 directories:
   buildResources: build
+extraResources:
+  - from: ../scripts/runtime/python
+    to: python
+  - from: ../scripts/runtime/app
+    to: app
 files:
   - '!**/.vscode/*'
   - '!src/*'
@@ -12,12 +17,16 @@ files:
 asarUnpack:
   - resources/**
 win:
-  executableName: desktop
+  executableName: MiniAgent
+  target:
+    - nsis
 nsis:
-  artifactName: ${name}-${version}-setup.${ext}
-  shortcutName: ${productName}
-  uninstallDisplayName: ${productName}
-  createDesktopShortcut: always
+  artifactName: MiniAgentSetup-${version}.${ext}
+  shortcutName: Mini Agent
+  uninstallDisplayName: Mini Agent
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
 mac:
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:

@@ -16,6 +16,8 @@
     "build": "npm run typecheck && electron-vite build",
     "test": "vitest run",
     "postinstall": "install-electron && electron-builder install-app-deps",
+    "build:runtime": "python ../scripts/build_runtime.py",
+    "dist:win": "npm run build:runtime && npm run build && electron-builder --win",
     "build:unpack": "npm run build && electron-builder --dir",
     "build:win": "npm run build && electron-builder --win",
     "build:mac": "electron-vite build && electron-builder --mac",
