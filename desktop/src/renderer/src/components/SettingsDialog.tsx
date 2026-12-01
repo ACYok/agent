@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import type {
   McpServerConfig,
   McpServerStatus,
-  Settings
+  Settings,
+  Theme
 } from "../../../shared/protocol";
 
 interface Props {
@@ -24,7 +25,7 @@ const STATUS_LABEL: Record<string, string> = {
 const STATUS_STYLE: Record<string, string> = {
   ready: "bg-green-50 text-green-600",
   error: "bg-red-50 text-red-600",
-  disabled: "bg-gray-100 text-gray-500",
+  disabled: "bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400",
   connecting: "bg-amber-50 text-amber-600"
 };
 
@@ -57,6 +58,7 @@ export function SettingsDialog({
   const [apiKey, setApiKey] = useState(settings.apiKey);
   const [baseUrl, setBaseUrl] = useState(settings.baseUrl);
   const [model, setModel] = useState(settings.model);
+  const [theme, setTheme] = useState<Theme>(settings.theme);
   const [mcpServers, setMcpServers] = useState<Record<string, McpServerConfig>>(
     settings.mcpServers
   );
@@ -72,6 +74,7 @@ export function SettingsDialog({
       setApiKey(settings.apiKey);
       setBaseUrl(settings.baseUrl);
       setModel(settings.model);
+      setTheme(settings.theme);
       setMcpServers(settings.mcpServers);
       setEditing(false);
     }
@@ -143,52 +146,66 @@ export function SettingsDialog({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30">
-      <div className="max-h-[90vh] w-[560px] space-y-4 overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
-        <h2 className="text-lg font-semibold text-gray-900">设置</h2>
+      <div className="max-h-[90vh] w-[560px] space-y-4 overflow-y-auto rounded-2xl bg-[var(--panel)] p-6 shadow-xl">
+        <h2 className="text-lg font-semibold text-[var(--text)]">设置</h2>
         <label className="block space-y-1">
-          <span className="text-sm text-gray-600">API Key</span>
+          <span className="text-sm text-[var(--muted)]">API Key</span>
           <input
             type="password"
             value={apiKey}
             onChange={(event) => setApiKey(event.target.value)}
             placeholder="sk-..."
-            className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-[#4d6bfe]"
+            className="w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]"
           />
         </label>
         <label className="block space-y-1">
-          <span className="text-sm text-gray-600">接口地址</span>
+          <span className="text-sm text-[var(--muted)]">接口地址</span>
           <input
             type="text"
             value={baseUrl}
             onChange={(event) => setBaseUrl(event.target.value)}
-            className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-[#4d6bfe]"
+            className="w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]"
           />
         </label>
         <label className="block space-y-1">
-          <span className="text-sm text-gray-600">模型</span>
+          <span className="text-sm text-[var(--muted)]">模型</span>
           <input
             type="text"
             value={model}
             onChange={(event) => setModel(event.target.value)}
-            className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-[#4d6bfe]"
+            className="w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]"
           />
         </label>
 
-        <div className="space-y-2 border-t border-gray-100 pt-4">
+        <label className="block space-y-1">
+          <span className="text-sm text-[var(--muted)]">主题</span>
+          <select
+            aria-label="主题"
+            value={theme}
+            onChange={(event) => setTheme(event.target.value as Theme)}
+            className="w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]"
+          >
+            <option value="light">亮色</option>
+            <option value="dark">深色</option>
+            <option value="system">跟随系统</option>
+          </select>
+        </label>
+
+        <div className="space-y-2 border-t border-[var(--border)] pt-4">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-gray-800">MCP 服务器</h3>
+            <h3 className="text-sm font-semibold text-[var(--text)]">MCP 服务器</h3>
             <div className="flex gap-2">
               <button
                 type="button"
                 onClick={onReloadMcp}
-                className="rounded-lg border border-gray-200 px-3 py-1.5 text-xs text-gray-600"
+                className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs text-[var(--muted)]"
               >
                 刷新工具
               </button>
               <button
                 type="button"
                 onClick={beginAdd}
-                className="rounded-lg border border-[#4d6bfe] px-3 py-1.5 text-xs text-[#4d6bfe]"
+                className="rounded-lg border border-[var(--accent)] px-3 py-1.5 text-xs text-[var(--accent)]"
               >
                 添加服务器
               </button>
@@ -196,7 +213,7 @@ export function SettingsDialog({
           </div>
 
           {Object.keys(mcpServers).length === 0 && (
-            <p className="text-xs text-gray-400">还没有配置服务器</p>
+            <p className="text-xs text-[var(--muted)]">还没有配置服务器</p>
           )}
 
           {Object.entries(mcpServers).map(([name, config]) => {
@@ -207,7 +224,7 @@ export function SettingsDialog({
             return (
               <div
                 key={name}
-                className="flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm"
+                className="flex items-center gap-2 rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
               >
                 <input
                   type="checkbox"
@@ -216,8 +233,8 @@ export function SettingsDialog({
                   onChange={() => toggleServer(name)}
                 />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium text-gray-800">{name}</p>
-                  <p className="truncate text-xs text-gray-400">
+                  <p className="truncate font-medium text-[var(--text)]">{name}</p>
+                  <p className="truncate text-xs text-[var(--muted)]">
                     {config.command} {config.args.join(" ")}
                   </p>
                 </div>
@@ -226,13 +243,13 @@ export function SettingsDialog({
                 >
                   {STATUS_LABEL[statusValue]}
                 </span>
-                <span className="text-xs text-gray-400">
+                <span className="text-xs text-[var(--muted)]">
                   {config.enabled ? (status?.tools ?? 0) : 0} 个工具
                 </span>
                 <button
                   type="button"
                   onClick={() => beginEdit(name)}
-                  className="text-xs text-gray-500"
+                  className="text-xs text-[var(--muted)]"
                 >
                   编辑
                 </button>
@@ -248,45 +265,45 @@ export function SettingsDialog({
           })}
 
           {editing && (
-            <div className="space-y-2 rounded-lg border border-gray-200 p-3">
+            <div className="space-y-2 rounded-lg border border-[var(--border)] p-3">
               <input
                 placeholder="名称"
                 value={editName}
                 onChange={(event) => setEditName(event.target.value)}
-                className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-[#4d6bfe]"
+                className="w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]"
               />
               <input
                 placeholder="命令"
                 value={command}
                 onChange={(event) => setCommand(event.target.value)}
-                className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-[#4d6bfe]"
+                className="w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]"
               />
               <textarea
                 placeholder="参数（每行一个）"
                 value={argsText}
                 onChange={(event) => setArgsText(event.target.value)}
                 rows={2}
-                className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-[#4d6bfe]"
+                className="w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]"
               />
               <textarea
                 placeholder="环境变量（每行 KEY=VALUE）"
                 value={envText}
                 onChange={(event) => setEnvText(event.target.value)}
                 rows={2}
-                className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-[#4d6bfe]"
+                className="w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]"
               />
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setEditing(false)}
-                  className="rounded-lg border border-gray-200 px-3 py-1.5 text-sm text-gray-600"
+                  className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm text-[var(--muted)]"
                 >
                   取消
                 </button>
                 <button
                   type="button"
                   onClick={saveServer}
-                  className="rounded-lg bg-[#4d6bfe] px-3 py-1.5 text-sm text-white"
+                  className="rounded-lg bg-[var(--accent)] px-3 py-1.5 text-sm text-white"
                 >
                   保存服务器
                 </button>
@@ -299,16 +316,16 @@ export function SettingsDialog({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-600"
+            className="rounded-lg border border-[var(--border)] px-4 py-2 text-sm text-[var(--muted)]"
           >
             取消
           </button>
           <button
             type="button"
             onClick={() =>
-              onSave({ ...settings, apiKey, baseUrl, model, mcpServers })
+              onSave({ ...settings, apiKey, baseUrl, model, theme, mcpServers })
             }
-            className="rounded-lg bg-[#4d6bfe] px-4 py-2 text-sm text-white"
+            className="rounded-lg bg-[var(--accent)] px-4 py-2 text-sm text-white"
           >
             保存
           </button>

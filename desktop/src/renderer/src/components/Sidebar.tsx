@@ -49,12 +49,12 @@ export function Sidebar({
   }, [sessions]);
 
   return (
-    <aside className="flex w-64 shrink-0 flex-col border-r border-gray-200 bg-white">
+    <aside className="flex w-64 shrink-0 flex-col border-r border-[var(--border)] bg-[var(--panel)]">
       <div className="p-3">
         <button
           type="button"
           onClick={onNew}
-          className="w-full rounded-xl bg-[#4d6bfe] py-2 text-sm text-white transition hover:brightness-110"
+          className="w-full rounded-xl bg-[var(--accent)] py-2 text-sm text-white transition hover:brightness-110"
         >
           ＋ 新对话
         </button>
@@ -62,15 +62,15 @@ export function Sidebar({
       <nav className="flex-1 space-y-4 overflow-y-auto px-2 pb-4">
         {groups.map((group) => (
           <div key={group.label}>
-            <p className="px-2 pb-1 text-xs text-gray-400">{group.label}</p>
+            <p className="px-2 pb-1 text-xs text-[var(--muted)]">{group.label}</p>
             {group.items.map((session) => (
               <div
                 key={session.id}
                 onClick={() => onSelect(session.id)}
                 className={`group flex cursor-pointer items-center rounded-lg px-3 py-2 text-sm ${
                   activeId === session.id
-                    ? "bg-[#eff4ff] text-[#4d6bfe]"
-                    : "text-gray-700 hover:bg-gray-100"
+                    ? "bg-[var(--bubble)] text-[var(--accent)]"
+                    : "text-[var(--text)] hover:bg-[var(--code)]"
                 }`}
               >
                 <span className="flex-1 truncate">{session.title}</span>
@@ -81,7 +81,7 @@ export function Sidebar({
                     event.stopPropagation();
                     onDelete(session.id);
                   }}
-                  className="ml-1 text-gray-400 opacity-0 transition group-hover:opacity-100 hover:text-red-500"
+                  className="ml-1 text-[var(--muted)] opacity-0 transition group-hover:opacity-100 hover:text-red-500"
                 >
                   ×
                 </button>
@@ -90,11 +90,11 @@ export function Sidebar({
           </div>
         ))}
       </nav>
-      <div className="border-t border-gray-200 p-3">
+      <div className="border-t border-[var(--border)] p-3">
         <button
           type="button"
           onClick={onOpenSettings}
-          className="w-full rounded-lg py-2 text-sm text-gray-600 transition hover:bg-gray-100"
+          className="w-full rounded-lg py-2 text-sm text-[var(--muted)] transition hover:bg-[var(--code)]"
         >
           设置
         </button>

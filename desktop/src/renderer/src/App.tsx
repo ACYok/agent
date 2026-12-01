@@ -6,6 +6,7 @@ import { MessageList } from "./components/MessageList";
 import { Composer } from "./components/Composer";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { ApprovalDialog } from "./components/ApprovalDialog";
+import { resolveTheme } from "../../shared/theme";
 import type { DesktopApi, Settings } from "../../shared/protocol";
 
 const EMPTY_SETTINGS: Settings = {
@@ -48,6 +49,17 @@ export default function App() {
   }, [settings]);
 
   useEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const apply = (): void => {
+      const resolved = resolveTheme(settings?.theme ?? "system", media.matches);
+      document.documentElement.classList.toggle("dark", resolved === "dark");
+    };
+    apply();
+    media.addEventListener("change", apply);
+    return () => media.removeEventListener("change", apply);
+  }, [settings?.theme]);
+
+  useEffect(() => {
     if (activeSessionId && pendingRef.current) {
       const text = pendingRef.current;
       pendingRef.current = null;
@@ -84,7 +96,7 @@ export default function App() {
   const showWelcome = messages.length === 0 && !streamingText;
 
   return (
-    <div className="flex h-screen bg-[#f9fafb] text-gray-900">
+    <div className="flex h-screen bg-[var(--bg)] text-[var(--text)]">
       <Sidebar
         sessions={sessions}
         activeId={activeSessionId}
@@ -96,11 +108,11 @@ export default function App() {
         onDelete={(id) => useAgentStore.getState().deleteSession(id)}
       />
       <main className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 items-center justify-between border-b border-gray-200 bg-white px-6">
-          <span className="truncate text-sm text-gray-500">
+        <header className="flex h-14 items-center justify-between border-b border-[var(--border)] bg-[var(--panel)] px-6">
+          <span className="truncate text-sm text-[var(--muted)]">
             {activeSession?.title ?? "新对话"}
           </span>
-          <div className="flex items-center gap-4 text-xs text-gray-400">
+          <div className="flex items-center gap-4 text-xs text-[var(--muted)]">
             <span className="max-w-[360px] truncate" title={activeSession?.workspace ?? ""}>
               工作区：{workspaceName || "未选择"}
             </span>

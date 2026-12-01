@@ -57,4 +57,14 @@ describe("SettingsDialog MCP section", () => {
     const saved = onSave.mock.calls[0][0] as Settings;
     expect(saved.mcpServers.extra.command).toBe("node");
   });
+
+  it("saves the selected theme", () => {
+    const { onSave } = renderDialog();
+    fireEvent.change(screen.getByLabelText("主题"), {
+      target: { value: "dark" }
+    });
+    fireEvent.click(screen.getByText("保存"));
+    const saved = onSave.mock.calls[0][0] as Settings;
+    expect(saved.theme).toBe("dark");
+  });
 });
