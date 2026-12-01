@@ -162,6 +162,7 @@ def _install_requirements(
 
 
 def _smoke_test(python_exe: Path, app_dir: Path) -> None:
+    # 与 desktop/src/main/launch.ts 的打包态引导保持一致（._pth 隔离模式无法用 -m）
     bootstrap = (
         "import sys, runpy; "
         f"sys.path.insert(0, {str(app_dir)!r}); "

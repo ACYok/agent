@@ -1,7 +1,7 @@
 # 桌面端工作助手 Phase 4B 设计（Windows 打包）
 
 日期：2026-12-01
-状态：待确认
+状态：已实现（2026-12-01）
 
 ## 1. 背景与目的
 
@@ -31,12 +31,15 @@ Phase 1–4A 已交付完整的桌面 agent（聊天、工作区工具、审批�
   - 版本：Python 3.12.8（可被环境变量 `AGENT_PYTHON_EMBED_URL` 覆盖）
 - 安装包：Windows x64、NSIS、**不做签名**（README 注明 SmartScreen 提示）、**不做自动更新**
 - 应用名：`Mini Agent`（产品名），appId 沿用 `com.studyspace.agent`
-- **3.12 兼容修正**：`bridge/sessions.py` 的方法名 `list` 会遮蔽内建类型，3.12 下类定义时注解求值报错（3.14 惰性注解掩盖了此问题）。为该文件加 `from __future__ import annotations`（不改逻辑）；实测 3.12 与 3.14 均 111 个测试通过
+- **3.12 兼容修正**：`bridge/sessions.py` 的方法名 `list` 会遮蔽内建类型，3.12 下类定义时注解求值报错（3.14 惰性注解掩盖了此问题）。为该文件加 `from __future__ import annotations`（不改逻辑）；3.12 与 3.14 下测试均通过
 - **解释器日志**：`bridge/main.py` 启动时向 stderr 打印一行 `[bridge] python=<sys.executable>`，用于验收确认使用内置运行时（stdout 协议不变）
 - 打包布局以 `resources/` 为根：
   - `resources/python/`：embeddable 运行时 + 依赖（openai、python-dotenv、mcp<2）
   - `resources/app/`：Python 源码（bridge/core/llm/tools/context、config.py、prompts.py、examples/）
 - 开发态行为不变（仍用系统 `python -m bridge.main`）
+- **构建脚本目录用 `scripts/`**（而非 `packaging/`）：仓库根下的 `packaging` 目录会与 PyPI 的 `packaging` 库同名并遮蔽其导入
+- **打包态启动方式**：embeddable 的 `._pth` 会启用隔离模式（忽略 cwd、PYTHONPATH），`-m bridge.main` 找不到随包源码，因此打包态改为 `-c` 引导：向 `sys.path` 插入 `resources/app` 后 `runpy.run_module("bridge.main")`；开发态仍用 `-m`
+- **userData 固定为 `%APPDATA%\desktop`**：`productName` 变为 `Mini Agent` 会改变 Electron 默认 userData 目录，显式 `app.setPath` 保持现有设置与会话位置
 
 ## 5. 打包后架构
 
@@ -56,32 +59,33 @@ Phase 1–4A 已交付完整的桌面 agent（聊天、工作区工具、审批�
 - 开发态：`python -m bridge.main`，cwd = 仓库根，`python` 可用 `AGENT_PYTHON` 覆盖
 - 打包态：
   - 命令：`<resourcesPath>/python/python.exe`
-  - 参数：`-m bridge.main`
+  - 参数：`-c "<bootstrap>"`，bootstrap 向 `sys.path` 插入 `<resourcesPath>/app` 并 `runpy.run_module("bridge.main", run_name="__main__")`（见 §4 隔离模式说明）
   - cwd：`<resourcesPath>/app`
   - 子进程环境：`PATH` 前置 `<resourcesPath>/python`，使 MCP 配置中的 `python` 解析到内置运行时；其余环境同现状
   - `AGENT_DB_PATH` 仍由主进程传 userData 下的 `sessions.db`
 
 ## 6. 构建流水线
 
-新增 `packaging/build_runtime.py`（在仓库根运行）：
+新增 `scripts/build_runtime.py`（在仓库根运行）：
 
-1. 下载并缓存 embeddable 运行时 zip（`packaging/cache/`；已存在则跳过）
-2. 解压到 `packaging/runtime/python/`
+1. 下载并缓存 embeddable 运行时 zip（`scripts/cache/`；已存在则跳过，损坏的 zip 会重新下载）
+2. 解压到 `scripts/runtime/python/`（目录不完整——缺 `python.exe`、stdlib zip 或 `._pth`——会重新解压）
 3. 启用 site-packages：向 `python312._pth` 追加 `Lib\site-packages` 并启用 `import site`
-4. 用内置 python 安装 pip（`get-pip.py`），再安装 `requirements.txt` 中的运行时依赖（openai、python-dotenv、mcp<2；不含 pytest）
-5. 清理并复制 Python 源码到 `packaging/runtime/app/`（排除测试、`.git`、`desktop` 等）
-6. 失败时非零退出并打印原因
+4. 用内置 python 安装 pip（`get-pip.py`，缓存文件经语法校验，损坏则重新下载），再安装 `requirements.txt` 中的运行时依赖（openai、python-dotenv、mcp<2；不含 pytest）
+5. 清理并复制 Python 源码到 `scripts/runtime/app/`（排除测试、`__pycache__`）
+6. 冒烟：用内置解释器以打包态相同的 `-c` 引导运行 `bridge.main`，断言 `ready` 与 `[bridge] python=` 输出
+7. 失败时非零退出并打印原因
 
 electron-builder 配置（`desktop/electron-builder.yml`）：
 
-- `extraResources`：`packaging/runtime/python → python`、`packaging/runtime/app → app`
+- `extraResources`：`scripts/runtime/python → python`、`scripts/runtime/app → app`
 - `win.target: nsis`；`nsis.oneClick: false`、`allowToChangeInstallationDirectory: true`、`createDesktopShortcut: true`
 - `artifactName: MiniAgentSetup-${version}.${ext}`
 - 图标沿用 `desktop/build/icon.ico`
 
 新增 npm 脚本：
 
-- `npm run build:runtime` → `python packaging/build_runtime.py`
+- `npm run build:runtime` → `python ../scripts/build_runtime.py`
 - `npm run dist:win` → `npm run build:runtime && npm run build && electron-builder --win`
 
 ## 7. 路径解析与可测试性
@@ -90,13 +94,15 @@ electron-builder 配置（`desktop/electron-builder.yml`）：
 
 ```ts
 resolveBridgeLaunch({
-  isPackaged, resourcesPath, appPath, envPath, envPython
+  isPackaged, resourcesPath, appPath, envPython
 }) -> { command, args, cwd, pathPrefix }
 ```
 
 - 开发态：`command = envPython ?? "python"`，`args = ["-m", "bridge.main"]`，`cwd = appPath/..`，`pathPrefix = ""`
-- 打包态：`command = resourcesPath/python/python.exe`，`args = ["-m", "bridge.main"]`，`cwd = resourcesPath/app`，`pathPrefix = resourcesPath/python`
-- 单元测试覆盖两种分支与 PATH 前缀拼接
+- 打包态：`command = resourcesPath/python/python.exe`，`args = ["-c", "<bootstrap>"]`（bootstrap 见 §5），`cwd = resourcesPath/app`，`pathPrefix = resourcesPath/python`；忽略 `envPython`
+- `withPathPrefix(pathPrefix, envPath)` 负责 PATH 前缀拼接（无前缀时原样返回，PATH 缺失时只返回前缀）
+- `resolveUserDataPath(appData)` 返回 `appData/desktop`，供主进程固定 userData
+- 单元测试覆盖两种分支、PATH 前缀拼接、含空格/中文路径
 
 ## 8. 安全与限制
 
@@ -107,8 +113,10 @@ resolveBridgeLaunch({
 
 ## 9. 测试策略
 
-- Vitest：`resolveBridgeLaunch` 开发态/打包态/PATH 前缀
-- 构建验证（脚本/命令级）：`python packaging/build_runtime.py` 成功后断言 `packaging/runtime/python/python.exe` 与 `packaging/runtime/app/bridge/main.py` 存在
+- Vitest：`resolveBridgeLaunch` 开发态/打包态/PATH 前缀/路径含空格与中文；`resolveUserDataPath`；`buildBridgeEnv`
+- Python：构建脚本纯函数（`embed_url`、`runtime_requirements`、`patch_pth` 幂等、`runtime_ready`、`valid_pip_script`、`copy_app_sources`）
+- 构建验证：`npm run build:runtime` 内置冒烟（打包态 `-c` 引导跑通 `bridge.main`）
+- `pytest.ini` 限定 `testpaths = tests bridge/tests`，避免收集构建产物中的 3.12 扩展模块
 - 安装验收：见第 10 节（由用户执行）
 - 现有 Python/桌面测试保持全绿
 

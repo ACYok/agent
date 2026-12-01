@@ -17,6 +17,7 @@ agent/
 ├── tools/                               # 工具注册表与演示工具
 ├── context/                             # 对话上下文管理与截断
 ├── bridge/                              # 桌面端 Python 桥接：stdio JSONL、SQLite 会话
+├── scripts/                             # Windows 打包：内置 Python 运行时构建脚本
 ├── desktop/                             # Electron 桌面应用
 │   └── src/
 │       ├── main/                        #   主进程：窗口、Python 桥接、设置

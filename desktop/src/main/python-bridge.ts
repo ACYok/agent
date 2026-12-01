@@ -37,6 +37,7 @@ export function buildBridgeEnv(
     PYTHONIOENCODING: "utf-8"
   };
   if (options.pathPrefix) {
+    // 打包态把内置运行时前置到 PATH，MCP 配置里的 `python` 才能解析到它
     env.PATH = withPathPrefix(options.pathPrefix, baseEnv.PATH);
   }
   return env;

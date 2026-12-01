@@ -10,6 +10,7 @@ import { isAllowedNavigation, isExternalHttpUrl } from "./navigation";
 import { resolveBridgeLaunch, resolveUserDataPath } from "./launch";
 import type { AgentEvent, AgentRequest, Settings } from "../shared/protocol";
 
+// productName 从 desktop 变为 Mini Agent 会改变默认 userData 位置，固定以保留现有设置与会话
 app.setPath("userData", resolveUserDataPath(app.getPath("appData")));
 
 let mainWindow: BrowserWindow | null = null;
