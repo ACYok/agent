@@ -1,5 +1,7 @@
 import threading
 
+import pytest
+
 from apps.bridge.sessions import SessionStore
 from apps.bridge.server import BridgeServer
 from fakes import FakeMcpManager
@@ -214,3 +216,52 @@ def test_write_preview_contains_content(tmp_path):
     )
     preview = service.approvals.preview("write_file", {"path": "a.txt", "content": "秘密内容"})
     assert "秘密内容" in preview
+
+
+def _wait_for(events, event_type):
+    for _ in range(50):
+        found = [e for e in events if e["type"] == event_type]
+        if found:
+            return found
+        threading.Event().wait(0.05)
+    return []
+
+
+@pytest.mark.parametrize(
+    "name,arguments,expect_approval",
+    [
+        ("list_dir", {}, False),
+        ("read_file", {"path": "a.txt"}, False),
+        ("calculator", {"expression": "1+1"}, False),
+        ("get_current_time", {}, False),
+        ("write_file", {"path": "w.txt", "content": "x"}, True),
+        (
+            "edit_file",
+            {"path": "a.txt", "old_string": "hello", "new_string": "bye"},
+            True,
+        ),
+        ("run_command", {"command": "echo hi"}, True),
+        ("no_such_tool", {}, True),
+    ],
+)
+def test_tool_policy_drives_approval(tmp_path, name, arguments, expect_approval):
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    (workspace / "a.txt").write_text("hello", encoding="utf-8")
+    call = ToolCall(id="c1", name=name, arguments=arguments)
+    service, events, session = _service(tmp_path, workspace, ToolLLM(call))
+    service.start_turn(
+        {"id": "r1", "type": "turn.start", "session_id": session.id, "text": "执行"}
+    )
+    if expect_approval:
+        requests = _wait_for(events, "approval.request")
+        assert requests
+        service.respond_approval({"id": requests[0]["id"], "decision": "deny"})
+        service.wait_idle(timeout=2)
+        results = [e for e in events if e["type"] == "tool.result"]
+        assert results[0]["status"] == "denied"
+    else:
+        service.wait_idle(timeout=2)
+        assert not [e for e in events if e["type"] == "approval.request"]
+        results = [e for e in events if e["type"] == "tool.result"]
+        assert results and results[0]["status"] == "ok"
