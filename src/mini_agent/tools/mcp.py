@@ -21,6 +21,7 @@ from mini_agent.tools.mcp_config import (
 from mini_agent.tools.mcp_tools import (
     filtered_env,
     flatten_content,
+    flatten_resource_contents,
     make_namespaced_name,
     mcp_schema_to_parameters,
     tool_annotations,
@@ -49,6 +50,8 @@ class McpToolInfo:
     read_only: bool = False
     destructive: bool = False
     trusted: bool = True
+    kind: str = "tool"
+    uri: str = ""
 
 
 @dataclass
@@ -168,15 +171,22 @@ class McpManager:
                 ):
                     raise McpError(f"MCP 工具不可用: {namespaced}")
                 session = state.session
-                future = asyncio.run_coroutine_threadsafe(
-                    session.call_tool(info.name, arguments), state.loop
-                )
+                if info.kind == "resource":
+                    future = asyncio.run_coroutine_threadsafe(
+                        session.read_resource(info.uri), state.loop
+                    )
+                else:
+                    future = asyncio.run_coroutine_threadsafe(
+                        session.call_tool(info.name, arguments), state.loop
+                    )
                 try:
                     result = future.result(timeout=self._call_timeout)
                 except Exception as exc:
                     future.cancel()
                     self._mark_call_failure(state, session, exc)
                     raise McpError(f"MCP 调用失败: {exc}") from exc
+                if info.kind == "resource":
+                    return flatten_resource_contents(result.contents)
                 return flatten_content(result.content)
         raise McpError(f"MCP 工具不存在: {namespaced}")
 
@@ -221,6 +231,35 @@ class McpManager:
                         read_only=read_only,
                         destructive=destructive,
                         trusted=trusted,
+                    )
+                )
+        return infos
+
+    def _build_resources(
+        self, server: str, raw_resources: list, trusted: bool
+    ) -> list[McpToolInfo]:
+        infos: list[McpToolInfo] = []
+        with self._lock:
+            for raw in raw_resources:
+                uri = getattr(raw, "uri", "")
+                name = getattr(raw, "name", "") or str(uri)
+                namespaced = make_namespaced_name(
+                    server, f"res_{name}", self._used_names
+                )
+                description = getattr(raw, "description", "") or ""
+                infos.append(
+                    McpToolInfo(
+                        namespaced=namespaced,
+                        server=server,
+                        name=str(name),
+                        description=(
+                            f"读取 MCP 资源 {name}（{uri}）{description}"
+                        ).strip(),
+                        parameters={"type": "object", "properties": {}},
+                        read_only=True,
+                        trusted=trusted,
+                        kind="resource",
+                        uri=str(uri),
                     )
                 )
         return infos
@@ -320,9 +359,22 @@ class McpManager:
             )
             if state.stop_requested.is_set():
                 return
-            infos = self._build_tools(
+            tool_infos = self._build_tools(
                 state.name, list(listed.tools), config.trusted
             )
+            resource_infos: list[McpToolInfo] = []
+            try:
+                listed_resources = await asyncio.wait_for(
+                    session.list_resources(), timeout=self._connect_timeout
+                )
+                resource_infos = self._build_resources(
+                    state.name,
+                    list(listed_resources.resources),
+                    config.trusted,
+                )
+            except Exception:
+                resource_infos = []
+            infos = tool_infos + resource_infos
             with self._lock:
                 state.session = session
                 state.tools = infos

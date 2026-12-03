@@ -79,3 +79,17 @@ def test_tool_annotations_maps_hints():
     assert tool_annotations(raw) == (True, True)
     assert tool_annotations(SimpleNamespace(annotations=None)) == (False, False)
     assert tool_annotations(SimpleNamespace()) == (False, False)
+
+
+def test_flatten_resource_contents_handles_text_and_blob():
+    from mini_agent.tools.mcp_tools import flatten_resource_contents
+
+    contents = [
+        SimpleNamespace(text="hello"),
+        SimpleNamespace(blob="QUJD"),
+        SimpleNamespace(),
+    ]
+    assert (
+        flatten_resource_contents(contents)
+        == "hello\n[binary resource]\n[resource]"
+    )

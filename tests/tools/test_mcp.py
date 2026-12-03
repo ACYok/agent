@@ -361,3 +361,31 @@ def test_http_transport_discovers_and_calls(tmp_path):
         manager.stop()
         proc.terminate()
         proc.wait(timeout=10)
+
+
+def test_resource_discovered_as_read_only_tool(tmp_path):
+    script = tmp_path / "resource_server.py"
+    script.write_text(
+        "from mcp.server.fastmcp import FastMCP\n"
+        "mcp = FastMCP('demo')\n"
+        "@mcp.tool()\n"
+        "def echo(text: str) -> str:\n"
+        "    return text\n"
+        "@mcp.resource('demo://greeting')\n"
+        "def greeting() -> str:\n"
+        "    return 'hello'\n"
+        "mcp.run()\n",
+        encoding="utf-8",
+    )
+    manager = McpManager(lambda servers: None)
+    manager.reload({"demo": _config(sys.executable, [str(script)])})
+    try:
+        manager.wait_ready(timeout=30)
+        infos = {info.namespaced: info for info in manager.tools()}
+        assert "demo__echo" in infos
+        resource = infos["demo__res_greeting"]
+        assert resource.read_only is True
+        assert resource.trusted is True
+        assert manager.call("demo__res_greeting", {}) == "hello"
+    finally:
+        manager.stop()

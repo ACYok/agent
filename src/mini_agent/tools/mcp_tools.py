@@ -66,6 +66,22 @@ def flatten_content(items: list) -> str:
     return text
 
 
+def flatten_resource_contents(contents: list) -> str:
+    parts: list[str] = []
+    for item in contents:
+        text = getattr(item, "text", None)
+        if isinstance(text, str):
+            parts.append(text)
+        elif getattr(item, "blob", None) is not None:
+            parts.append("[binary resource]")
+        else:
+            parts.append("[resource]")
+    result = "\n".join(parts)
+    if len(result) > CONTENT_LIMIT:
+        result = result[:CONTENT_LIMIT] + TRUNCATED
+    return result
+
+
 def filtered_env(
     base: Mapping[str, str], extra: Mapping[str, str]
 ) -> dict[str, str]:
