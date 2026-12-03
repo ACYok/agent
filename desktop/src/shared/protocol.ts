@@ -16,6 +16,7 @@ export interface McpServerConfig {
   url?: string;
   headers?: Record<string, string>;
   enabled: boolean;
+  trusted?: boolean;
 }
 
 export type McpServerStatusValue =

@@ -70,6 +70,7 @@ export function SettingsDialog({
   const [command, setCommand] = useState("");
   const [argsText, setArgsText] = useState("");
   const [envText, setEnvText] = useState("");
+  const [trusted, setTrusted] = useState(true);
 
   useEffect(() => {
     if (open) {
@@ -95,6 +96,7 @@ export function SettingsDialog({
     setCommand("");
     setArgsText("");
     setEnvText("");
+    setTrusted(true);
   };
 
   const beginEdit = (name: string): void => {
@@ -109,6 +111,7 @@ export function SettingsDialog({
         .map(([key, value]) => `${key}=${value}`)
         .join("\n")
     );
+    setTrusted(config.trusted !== false);
   };
 
   const saveServer = (): void => {
@@ -123,7 +126,8 @@ export function SettingsDialog({
         command: command.trim(),
         args: parseLines(argsText),
         env: parseEnv(envText),
-        enabled: existing?.enabled ?? true
+        enabled: existing?.enabled ?? true,
+        trusted
       };
       if (editOriginal && editOriginal !== name) {
         delete next[editOriginal];
@@ -313,6 +317,15 @@ export function SettingsDialog({
                 rows={2}
                 className="w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]"
               />
+              <label className="flex items-center gap-2 text-sm text-[var(--muted)]">
+                <input
+                  type="checkbox"
+                  aria-label="信任此服务器"
+                  checked={trusted}
+                  onChange={(event) => setTrusted(event.target.checked)}
+                />
+                信任此服务器（只读工具自动放行）
+              </label>
               <div className="flex justify-end gap-2">
                 <button
                   type="button"

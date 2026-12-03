@@ -115,3 +115,15 @@ describe("SettingsDialog http servers", () => {
     expect(saved.mcpServers.remote).toEqual(remote);
   });
 });
+
+describe("SettingsDialog trust", () => {
+  it("saves the trusted flag", () => {
+    const { onSave } = renderDialog();
+    fireEvent.click(screen.getByText("编辑"));
+    fireEvent.click(screen.getByLabelText("信任此服务器"));
+    fireEvent.click(screen.getByText("保存服务器"));
+    fireEvent.click(screen.getByText("保存"));
+    const saved = onSave.mock.calls[0][0] as Settings;
+    expect(saved.mcpServers.demo.trusted).toBe(false);
+  });
+});

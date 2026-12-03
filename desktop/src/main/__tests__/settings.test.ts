@@ -107,7 +107,24 @@ describe("normalizeMcpServers http", () => {
         env: {},
         url: "https://example.com/mcp",
         headers: { A: "1" },
-        enabled: true
+        enabled: true,
+        trusted: false
+      }
+    });
+  });
+});
+
+describe("normalizeMcpServers trusted", () => {
+  it("preserves explicit trusted flag", () => {
+    expect(
+      normalizeMcpServers({ demo: { command: "python", trusted: false } })
+    ).toEqual({
+      demo: {
+        command: "python",
+        args: [],
+        env: {},
+        enabled: true,
+        trusted: false
       }
     });
   });

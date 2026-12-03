@@ -68,7 +68,8 @@ export function normalizeMcpServers(
         env: {},
         url: entry.url,
         headers: stringMap(entry.headers),
-        enabled
+        enabled,
+        trusted: entry.trusted === true
       };
       continue;
     }
@@ -83,6 +84,9 @@ export function normalizeMcpServers(
     };
     if (entry.transport === "stdio") {
       config.transport = "stdio";
+    }
+    if (typeof entry.trusted === "boolean") {
+      config.trusted = entry.trusted;
     }
     result[name] = config;
   }
