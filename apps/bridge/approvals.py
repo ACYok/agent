@@ -2,7 +2,7 @@ import threading
 import uuid
 from typing import Callable
 
-from bridge.diffing import snippet_diff, unified_diff_text
+from apps.bridge.diffing import snippet_diff, unified_diff_text
 from mini_agent.core.types import ToolCall
 from mini_agent.tools.workspace import resolve_workspace_path
 

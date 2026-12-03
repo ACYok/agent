@@ -63,12 +63,14 @@ def test_valid_pip_script_rejects_broken_cache(tmp_path):
 
 def test_copy_app_sources_skips_tests_and_pycache(tmp_path):
     src = tmp_path / "src"
-    (src / "bridge" / "tests").mkdir(parents=True)
-    (src / "bridge" / "__pycache__").mkdir()
-    (src / "bridge" / "main.py").write_text("x", encoding="utf-8")
-    (src / "bridge" / "tests" / "test_x.py").write_text("x", encoding="utf-8")
-    (src / "bridge" / "__pycache__" / "a.pyc").write_bytes(b"")
-    (src / "config.py").write_text("x", encoding="utf-8")
+    (src / "src" / "mini_agent").mkdir(parents=True)
+    (src / "src" / "mini_agent" / "agent.py").write_text("x", encoding="utf-8")
+    (src / "src" / "mini_agent" / "system.md").write_text("x", encoding="utf-8")
+    (src / "src" / "mini_agent" / "__pycache__").mkdir()
+    (src / "apps" / "bridge").mkdir(parents=True)
+    (src / "apps" / "bridge" / "main.py").write_text("x", encoding="utf-8")
+    (src / "apps" / "bridge" / "tests").mkdir()
+    (src / "apps" / "bridge" / "tests" / "test_x.py").write_text("x", encoding="utf-8")
     (src / "examples").mkdir()
     (src / "examples" / "mcp_demo_server.py").write_text("x", encoding="utf-8")
     (src / "desktop").mkdir()
@@ -77,9 +79,10 @@ def test_copy_app_sources_skips_tests_and_pycache(tmp_path):
     dest = tmp_path / "app"
     copy_app_sources(src, dest)
 
-    assert (dest / "bridge" / "main.py").exists()
-    assert (dest / "config.py").exists()
+    assert (dest / "src" / "mini_agent" / "agent.py").exists()
+    assert (dest / "src" / "mini_agent" / "system.md").exists()
+    assert (dest / "apps" / "bridge" / "main.py").exists()
     assert (dest / "examples" / "mcp_demo_server.py").exists()
-    assert not (dest / "bridge" / "tests").exists()
-    assert not (dest / "bridge" / "__pycache__").exists()
+    assert not (dest / "apps" / "bridge" / "tests").exists()
+    assert not (dest / "src" / "mini_agent" / "__pycache__").exists()
     assert not (dest / "desktop").exists()

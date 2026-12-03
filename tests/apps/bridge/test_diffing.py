@@ -1,4 +1,4 @@
-from bridge.diffing import snippet_diff, unified_diff_text
+from apps.bridge.diffing import snippet_diff, unified_diff_text
 
 
 def test_unified_diff_shows_changes():

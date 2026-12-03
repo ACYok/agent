@@ -1,7 +1,7 @@
 import threading
 
-from bridge.sessions import SessionStore
-from bridge.server import BridgeServer
+from apps.bridge.sessions import SessionStore
+from apps.bridge.server import BridgeServer
 from fakes import FakeMcpManager
 from mini_agent.core.types import LLMResponse, ToolCall
 from mini_agent.llm.client import StreamDone

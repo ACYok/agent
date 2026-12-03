@@ -17,7 +17,7 @@ describe("resolveBridgeLaunch", () => {
       })
     ).toEqual({
       command: "python",
-      args: ["-m", "bridge.main"],
+      args: ["-m", "apps.bridge.main"],
       cwd: resolve(appPath, ".."),
       pathPrefix: ""
     });
@@ -47,7 +47,7 @@ describe("resolveBridgeLaunch", () => {
       command: join(resourcesPath, "python", "python.exe"),
       args: [
         "-c",
-        `import sys, runpy; sys.path.insert(0, ${JSON.stringify(appDir)}); runpy.run_module("bridge.main", run_name="__main__")`
+        `import sys, runpy; sys.path.insert(0, ${JSON.stringify(appDir)}); sys.path.insert(0, ${JSON.stringify(join(appDir, "src"))}); runpy.run_module("apps.bridge.main", run_name="__main__")`
       ],
       cwd: appDir,
       pathPrefix: join(resourcesPath, "python")

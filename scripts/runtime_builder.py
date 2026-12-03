@@ -16,13 +16,8 @@ DEFAULT_EMBED_URL = (
 GET_PIP_URL = "https://bootstrap.pypa.io/get-pip.py"
 
 SOURCE_ENTRIES = [
-    "bridge",
-    "core",
-    "llm",
-    "tools",
-    "context",
-    "config.py",
-    "prompts.py",
+    "src",
+    "apps",
     "examples",
 ]
 
@@ -164,9 +159,11 @@ def _install_requirements(
 def _smoke_test(python_exe: Path, app_dir: Path) -> None:
     # 与 desktop/src/main/launch.ts 的打包态引导保持一致（._pth 隔离模式无法用 -m）
     bootstrap = (
-        "import sys, runpy; "
-        f"sys.path.insert(0, {str(app_dir)!r}); "
-        'runpy.run_module("bridge.main", run_name="__main__")'
+        "import sys, runpy, os; "
+        f"app = {str(app_dir)!r}; "
+        "sys.path.insert(0, app); "
+        "sys.path.insert(0, os.path.join(app, 'src')); "
+        'runpy.run_module("apps.bridge.main", run_name="__main__")'
     )
     with tempfile.TemporaryDirectory() as tmp:
         env = {
@@ -193,7 +190,7 @@ def _smoke_test(python_exe: Path, app_dir: Path) -> None:
             f"stdout 末尾: {proc.stdout[-500:]}\n"
             f"stderr 末尾: {proc.stderr[-1000:]}"
         )
-    print("[runtime] 冒烟通过：内置解释器可运行 bridge.main")
+    print("[runtime] 冒烟通过：内置解释器可运行 apps.bridge.main")
 
 
 def build_runtime(repo_root: Path, out_dir: Path) -> None:

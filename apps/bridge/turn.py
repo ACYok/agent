@@ -3,8 +3,8 @@ import threading
 from dataclasses import dataclass
 from typing import Callable
 
-from bridge.approvals import ApprovalGate
-from bridge.sessions import SessionStore
+from apps.bridge.approvals import ApprovalGate
+from apps.bridge.sessions import SessionStore
 from mini_agent.context.conversation import Conversation
 from mini_agent.core.agent import Agent
 from mini_agent.core.types import Message

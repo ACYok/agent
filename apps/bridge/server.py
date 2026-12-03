@@ -3,9 +3,9 @@ import threading
 from dataclasses import asdict
 from typing import Callable
 
-from bridge.approvals import ApprovalGate
-from bridge.sessions import Session, SessionStore
-from bridge.turn import TurnDeps, run_turn
+from apps.bridge.approvals import ApprovalGate
+from apps.bridge.sessions import Session, SessionStore
+from apps.bridge.turn import TurnDeps, run_turn
 from mini_agent.core.types import Message
 from mini_agent.llm.client import LLMClient
 from mini_agent.tools.mcp import McpManager

@@ -1,6 +1,6 @@
 import pytest
 
-from bridge.protocol import decode_line, encode_line
+from apps.bridge.protocol import decode_line, encode_line
 
 
 def test_encode_line_is_compact_utf8_json_with_newline():

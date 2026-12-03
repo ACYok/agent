@@ -1,5 +1,5 @@
 from mini_agent.core.types import Message, ToolCall
-from bridge.sessions import SessionStore
+from apps.bridge.sessions import SessionStore
 
 
 def test_create_and_list(tmp_path):
