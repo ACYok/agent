@@ -1,4 +1,6 @@
 import asyncio
+import socket
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -295,3 +297,67 @@ def test_untrusted_config_propagates_to_tools():
         assert infos["demo__echo"].trusted is False
     finally:
         manager.stop()
+
+
+def _free_port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def _wait_port(port, timeout=10.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+                return True
+        except OSError:
+            time.sleep(0.05)
+    return False
+
+
+def test_http_transport_discovers_and_calls(tmp_path):
+    script = tmp_path / "http_server.py"
+    port = _free_port()
+    script.write_text(
+        "import sys\n"
+        "from mcp.server.fastmcp import FastMCP\n"
+        "mcp = FastMCP('web', host='127.0.0.1', port=int(sys.argv[1]))\n"
+        "@mcp.tool()\n"
+        "def echo(text: str) -> str:\n"
+        "    return text\n"
+        "mcp.run(transport='streamable-http')\n",
+        encoding="utf-8",
+    )
+    proc = subprocess.Popen(
+        [sys.executable, str(script), str(port)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    assert _wait_port(port)
+    manager = McpManager(
+        lambda servers: None,
+        reconnect_initial=0.05,
+        reconnect_max=0.5,
+        connect_timeout=2.0,
+    )
+    manager.reload(
+        {
+            "web": {
+                "transport": "http",
+                "url": f"http://127.0.0.1:{port}/mcp",
+                "headers": {},
+                "enabled": True,
+            }
+        }
+    )
+    try:
+        manager.wait_ready(timeout=20)
+        infos = {info.namespaced: info for info in manager.tools()}
+        assert "web__echo" in infos
+        assert infos["web__echo"].trusted is False
+        assert manager.call("web__echo", {"text": "hi"}) == "hi"
+    finally:
+        manager.stop()
+        proc.terminate()
+        proc.wait(timeout=10)

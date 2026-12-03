@@ -5,8 +5,13 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable
 
+import httpx
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+from mcp.client.streamable_http import (
+    create_mcp_http_client,
+    streamable_http_client,
+)
 
 from mini_agent.tools.mcp_config import (
     McpConfigError,
@@ -283,34 +288,49 @@ class McpManager:
         wake = asyncio.Event()
         with self._lock:
             state.wake = wake
-        env = filtered_env(os.environ, config.env)
-        params = StdioServerParameters(
-            command=config.command,
-            args=list(config.args),
-            env=env,
-            cwd=os.getcwd(),
-        )
-        async with stdio_client(params) as (read, write):
-            async with ClientSession(read, write) as session:
-                await asyncio.wait_for(
-                    session.initialize(), timeout=self._connect_timeout
-                )
-                listed = await asyncio.wait_for(
-                    session.list_tools(), timeout=self._connect_timeout
-                )
-                if state.stop_requested.is_set():
-                    return
-                infos = self._build_tools(
-                    state.name, list(listed.tools), config.trusted
-                )
-                with self._lock:
-                    state.session = session
-                    state.tools = infos
-                    state.status = "ready"
-                    state.error = None
-                    state.ready.set()
-                self._emit_status()
-                await self._monitor(state, session)
+        if config.transport == "stdio":
+            env = filtered_env(os.environ, config.env)
+            params = StdioServerParameters(
+                command=config.command,
+                args=list(config.args),
+                env=env,
+                cwd=os.getcwd(),
+            )
+            async with stdio_client(params) as (read, write):
+                await self._serve_session(state, config, read, write)
+        else:
+            async with create_mcp_http_client(
+                headers=config.headers or None,
+                timeout=httpx.Timeout(self._connect_timeout),
+            ) as http_client:
+                async with streamable_http_client(
+                    config.url, http_client=http_client
+                ) as (read, write, _):
+                    await self._serve_session(state, config, read, write)
+
+    async def _serve_session(
+        self, state: _ServerState, config: McpServerConfig, read, write
+    ) -> None:
+        async with ClientSession(read, write) as session:
+            await asyncio.wait_for(
+                session.initialize(), timeout=self._connect_timeout
+            )
+            listed = await asyncio.wait_for(
+                session.list_tools(), timeout=self._connect_timeout
+            )
+            if state.stop_requested.is_set():
+                return
+            infos = self._build_tools(
+                state.name, list(listed.tools), config.trusted
+            )
+            with self._lock:
+                state.session = session
+                state.tools = infos
+                state.status = "ready"
+                state.error = None
+                state.ready.set()
+            self._emit_status()
+            await self._monitor(state, session)
 
     async def _monitor(self, state: _ServerState, session) -> None:
         while not state.stop_requested.is_set():

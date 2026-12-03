@@ -37,10 +37,45 @@ def test_parse_rejects_non_string_env():
         parse_server_config("x", {"command": "python", "env": {"A": 1}})
 
 
-def test_parse_rejects_http_transport():
+def test_parse_http_config():
+    config = parse_server_config(
+        "web",
+        {
+            "transport": "http",
+            "url": "https://example.com/mcp",
+            "headers": {"A": "1"},
+        },
+    )
+    assert config.transport == "http"
+    assert config.url == "https://example.com/mcp"
+    assert config.headers == {"A": "1"}
+    assert config.trusted is False
+    assert config.command == ""
+    assert config.args == []
+    assert config.env == {}
+
+
+def test_parse_rejects_http_without_url():
+    with pytest.raises(McpConfigError, match="url"):
+        parse_server_config("x", {"transport": "http"})
+
+
+def test_parse_rejects_http_bad_scheme():
     with pytest.raises(McpConfigError, match="http"):
         parse_server_config(
-            "x", {"transport": "http", "url": "https://example.com/mcp"}
+            "x", {"transport": "http", "url": "ftp://example.com/mcp"}
+        )
+
+
+def test_parse_rejects_http_command():
+    with pytest.raises(McpConfigError, match="command"):
+        parse_server_config(
+            "x",
+            {
+                "transport": "http",
+                "url": "https://example.com/mcp",
+                "command": "python",
+            },
         )
 
 

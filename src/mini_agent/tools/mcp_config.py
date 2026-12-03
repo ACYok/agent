@@ -56,28 +56,47 @@ def parse_server_config(name: str, raw: object) -> McpServerConfig:
     transport = raw.get("transport", "stdio")
     if transport not in {"stdio", "http"}:
         raise McpConfigError(f"{name}: transport 必须是 stdio 或 http")
-    if transport == "http":
-        raise McpConfigError(f"{name}: 暂不支持 http 传输")
     command = raw.get("command", "")
-    if not isinstance(command, str) or not command.strip():
-        raise McpConfigError(f"{name}: command 必须是非空字符串")
+    if not isinstance(command, str):
+        raise McpConfigError(f"{name}: command 必须是字符串")
     args = _string_list(raw.get("args", []), f"{name}: args")
     env = _string_map(raw.get("env", {}), f"{name}: env")
     url = raw.get("url", "")
     if not isinstance(url, str):
         raise McpConfigError(f"{name}: url 必须是字符串")
     headers = _string_map(raw.get("headers", {}), f"{name}: headers")
-    if url or headers:
-        raise McpConfigError(f"{name}: stdio 配置不能包含 url/headers")
     enabled = raw.get("enabled", True)
     if not isinstance(enabled, bool):
         raise McpConfigError(f"{name}: enabled 必须是布尔值")
     trusted = raw.get("trusted", transport == "stdio")
     if not isinstance(trusted, bool):
         raise McpConfigError(f"{name}: trusted 必须是布尔值")
+    if transport == "http":
+        if not url:
+            raise McpConfigError(f"{name}: http 配置需要 url")
+        if not url.startswith(("http://", "https://")):
+            raise McpConfigError(f"{name}: url 必须以 http:// 或 https:// 开头")
+        if command.strip():
+            raise McpConfigError(f"{name}: http 配置不能包含 command")
+        if args:
+            raise McpConfigError(f"{name}: http 配置不能包含 args")
+        if env:
+            raise McpConfigError(f"{name}: http 配置不能包含 env")
+        return McpServerConfig(
+            name=name,
+            transport="http",
+            url=url,
+            headers=headers,
+            enabled=enabled,
+            trusted=trusted,
+        )
+    if not command.strip():
+        raise McpConfigError(f"{name}: command 必须是非空字符串")
+    if url or headers:
+        raise McpConfigError(f"{name}: stdio 配置不能包含 url/headers")
     return McpServerConfig(
         name=name,
-        transport=transport,
+        transport="stdio",
         command=command.strip(),
         args=args,
         env=env,
