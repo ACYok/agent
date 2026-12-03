@@ -2,7 +2,7 @@ import os
 
 import pytest
 
-from tools.workspace import (
+from mini_agent.tools.workspace import (
     edit_file,
     list_dir,
     read_file,

@@ -2,7 +2,7 @@ import ast
 import operator
 from datetime import datetime
 
-from tools.registry import Tool, ToolRegistry
+from mini_agent.tools.registry import Tool, ToolRegistry
 
 _BIN_OPS = {
     ast.Add: operator.add,

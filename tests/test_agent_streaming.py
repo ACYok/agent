@@ -1,8 +1,8 @@
-from context.conversation import Conversation
-from core.agent import Agent
-from core.types import LLMResponse, Message, ToolCall
-from llm.client import StreamDelta, StreamDone
-from tools.builtin import create_builtin_registry
+from mini_agent.context.conversation import Conversation
+from mini_agent.core.agent import Agent
+from mini_agent.core.types import LLMResponse, Message, ToolCall
+from mini_agent.llm.client import StreamDelta, StreamDone
+from mini_agent.tools.builtin import create_builtin_registry
 
 
 class FakeStreamingLLM:
@@ -84,7 +84,7 @@ def test_long_history_is_trimmed_before_request():
 
 
 def test_trim_never_orphans_tool_messages():
-    from context.conversation import trim_messages
+    from mini_agent.context.conversation import trim_messages
 
     messages = [
         Message(role="user", content="q1"),
@@ -106,7 +106,7 @@ def test_trim_never_orphans_tool_messages():
 
 
 def test_trim_preserves_tool_pair_order():
-    from context.conversation import trim_messages
+    from mini_agent.context.conversation import trim_messages
 
     messages = [
         Message(role="user", content="q1"),

@@ -1,8 +1,8 @@
 import json
 from types import SimpleNamespace
 
-from core.types import Message, ToolCall
-from llm.client import parse_message, to_wire_messages
+from mini_agent.core.types import Message, ToolCall
+from mini_agent.llm.client import parse_message, to_wire_messages
 
 
 def _raw_call(call_id: str, name: str, arguments: str):

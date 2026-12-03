@@ -7,13 +7,13 @@ from typing import Callable
 from bridge.diffing import snippet_diff, unified_diff_text
 from bridge.mcp_manager import McpManager
 from bridge.sessions import Session, SessionStore
-from context.conversation import Conversation
-from core.agent import Agent
-from core.types import Message, ToolCall
-from tools.builtin import create_builtin_registry
-from tools.registry import Tool, ToolRegistry
-from tools.shell import create_shell_tools
-from tools.workspace import create_workspace_tools, resolve_workspace_path
+from mini_agent.context.conversation import Conversation
+from mini_agent.core.agent import Agent
+from mini_agent.core.types import Message, ToolCall
+from mini_agent.tools.builtin import create_builtin_registry
+from mini_agent.tools.registry import Tool, ToolRegistry
+from mini_agent.tools.shell import create_shell_tools
+from mini_agent.tools.workspace import create_workspace_tools, resolve_workspace_path
 
 AUTO_APPROVED = {"list_dir", "read_file", "calculator", "get_current_time"}
 

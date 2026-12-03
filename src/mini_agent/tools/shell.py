@@ -3,7 +3,7 @@ import signal
 import subprocess
 from functools import partial
 
-from tools.registry import Tool
+from mini_agent.tools.registry import Tool
 
 TIMEOUT_SECONDS = 120.0
 OUTPUT_LIMIT = 64_000

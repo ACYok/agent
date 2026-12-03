@@ -1,4 +1,4 @@
-from core.types import Message, ToolCall
+from mini_agent.core.types import Message, ToolCall
 from bridge.sessions import SessionStore
 
 

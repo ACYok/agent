@@ -1,5 +1,5 @@
-from context.conversation import Conversation
-from core.types import Message, ToolCall
+from mini_agent.context.conversation import Conversation
+from mini_agent.core.types import Message, ToolCall
 
 
 def test_add_user():

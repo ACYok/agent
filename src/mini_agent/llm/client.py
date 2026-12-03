@@ -37,7 +37,7 @@ from typing import Iterable, Iterator, Protocol
 
 from openai import OpenAI
 
-from core.types import LLMResponse, Message, ToolCall
+from mini_agent.core.types import LLMResponse, Message, ToolCall
 
 
 @dataclass

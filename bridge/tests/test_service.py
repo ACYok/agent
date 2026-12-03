@@ -2,8 +2,8 @@ import threading
 
 from bridge.sessions import SessionStore
 from bridge.service import BridgeService
-from core.types import LLMResponse
-from llm.client import StreamDelta, StreamDone
+from mini_agent.core.types import LLMResponse
+from mini_agent.llm.client import StreamDelta, StreamDone
 
 
 class ScriptedLLM:

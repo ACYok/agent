@@ -26,6 +26,7 @@ def test_bridge_logs_interpreter_path(tmp_path):
     env = os.environ.copy()
     env["DEEPSEEK_API_KEY"] = "test-key"
     env["AGENT_DB_PATH"] = str(tmp_path / "sessions.db")
+    env["PYTHONPATH"] = os.pathsep.join([str(REPO_ROOT), str(REPO_ROOT / "src")])
     proc = subprocess.run(
         [sys.executable, "-m", "bridge.main"],
         input="",

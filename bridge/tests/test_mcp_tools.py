@@ -1,4 +1,4 @@
-from tools.mcp_tools import (
+from mini_agent.tools.mcp_tools import (
     filtered_env,
     flatten_content,
     make_namespaced_name,

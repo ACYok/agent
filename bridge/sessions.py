@@ -6,7 +6,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 
-from core.types import Message, ToolCall
+from mini_agent.core.types import Message, ToolCall
 
 DEFAULT_TITLE = "新对话"
 

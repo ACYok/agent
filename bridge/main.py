@@ -8,8 +8,8 @@ from dotenv import load_dotenv
 from bridge.protocol import decode_line, encode_line
 from bridge.service import BridgeService
 from bridge.sessions import SessionStore
-from config import load_settings
-from llm.client import OpenAICompatClient
+from mini_agent.config.settings import load_settings
+from mini_agent.llm.client import OpenAICompatClient
 from prompts import SYSTEM_PROMPT
 
 

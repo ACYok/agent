@@ -2,8 +2,8 @@ import re
 
 import pytest
 
-from tools.builtin import calculator, create_builtin_registry, get_current_time
-from tools.registry import Tool, ToolRegistry
+from mini_agent.tools.builtin import calculator, create_builtin_registry, get_current_time
+from mini_agent.tools.registry import Tool, ToolRegistry
 
 
 def _echo_registry() -> ToolRegistry:

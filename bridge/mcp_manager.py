@@ -8,7 +8,7 @@ from typing import Callable
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-from tools.mcp_tools import (
+from mini_agent.tools.mcp_tools import (
     filtered_env,
     flatten_content,
     make_namespaced_name,

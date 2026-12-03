@@ -1,9 +1,9 @@
-from context.conversation import Conversation
-from core.agent import Agent
-from core.types import LLMResponse, ToolCall
-from llm.client import StreamDone
-from tools.builtin import create_builtin_registry
-from tools.registry import Tool, ToolRegistry
+from mini_agent.context.conversation import Conversation
+from mini_agent.core.agent import Agent
+from mini_agent.core.types import LLMResponse, ToolCall
+from mini_agent.llm.client import StreamDone
+from mini_agent.tools.builtin import create_builtin_registry
+from mini_agent.tools.registry import Tool, ToolRegistry
 
 
 class FakeLLM:

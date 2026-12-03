@@ -1,9 +1,9 @@
 from typing import Callable
 
-from context.conversation import Conversation, trim_messages
-from core.types import AgentResult, ToolCall
-from llm.client import LLMClient, StreamDelta
-from tools.registry import ToolRegistry
+from mini_agent.context.conversation import Conversation, trim_messages
+from mini_agent.core.types import AgentResult, ToolCall
+from mini_agent.llm.client import LLMClient, StreamDelta
+from mini_agent.tools.registry import ToolRegistry
 
 
 class Agent:

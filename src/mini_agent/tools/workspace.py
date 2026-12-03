@@ -2,7 +2,7 @@ import os
 from functools import partial
 from pathlib import Path
 
-from tools.registry import Tool
+from mini_agent.tools.registry import Tool
 
 READ_LIMIT = 100_000
 LIST_LIMIT = 500

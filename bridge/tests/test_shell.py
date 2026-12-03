@@ -1,6 +1,6 @@
 import sys
 
-from tools.shell import run_command
+from mini_agent.tools.shell import run_command
 
 
 def test_run_command_returns_output_and_exit_code(tmp_path):

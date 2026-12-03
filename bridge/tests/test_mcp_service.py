@@ -3,8 +3,8 @@ import threading
 from bridge.mcp_manager import McpToolInfo
 from bridge.sessions import SessionStore
 from bridge.service import BridgeService
-from core.types import LLMResponse, ToolCall
-from llm.client import StreamDone
+from mini_agent.core.types import LLMResponse, ToolCall
+from mini_agent.llm.client import StreamDone
 
 
 class FakeMcpManager:

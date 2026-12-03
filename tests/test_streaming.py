@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
-from core.types import LLMResponse, ToolCall
-from llm.client import StreamDelta, StreamDone, iter_completion_events
+from mini_agent.core.types import LLMResponse, ToolCall
+from mini_agent.llm.client import StreamDelta, StreamDone, iter_completion_events
 
 
 def _chunk(content=None, tool_calls=None):

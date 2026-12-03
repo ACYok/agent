@@ -1,6 +1,6 @@
 import pytest
 
-from config import Settings, load_settings
+from mini_agent.config.settings import Settings, load_settings
 
 
 def test_defaults(monkeypatch):

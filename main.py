@@ -1,11 +1,11 @@
 from dotenv import load_dotenv
 
-from config import load_settings
-from context.conversation import Conversation
-from core.agent import Agent
-from llm.client import OpenAICompatClient
+from mini_agent.config.settings import load_settings
+from mini_agent.context.conversation import Conversation
+from mini_agent.core.agent import Agent
+from mini_agent.llm.client import OpenAICompatClient
 from prompts import SYSTEM_PROMPT
-from tools.builtin import create_builtin_registry
+from mini_agent.tools.builtin import create_builtin_registry
 
 
 def main() -> None:
