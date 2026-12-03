@@ -81,7 +81,7 @@ def run_turn(
             ),
             should_cancel=cancel_event.is_set if cancel_event is not None else None,
             approval=lambda call: deps.approvals.request(
-                session_id, call, cancel_event
+                session_id, call, cancel_event, registry.get(call.name)
             ),
             on_tool_start=lambda call: deps.emit(
                 {

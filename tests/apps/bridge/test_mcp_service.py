@@ -5,6 +5,7 @@ from apps.bridge.server import BridgeServer
 from fakes import FakeMcpManager
 from mini_agent.core.types import LLMResponse, ToolCall
 from mini_agent.llm.client import StreamDone
+from mini_agent.tools.mcp import McpToolInfo
 
 
 class ToolLLM:
@@ -22,9 +23,9 @@ class ToolLLM:
             yield StreamDone(LLMResponse("done", []))
 
 
-def _service(tmp_path, llm):
+def _service(tmp_path, llm, manager=None):
     events = []
-    manager = FakeMcpManager()
+    manager = manager or FakeMcpManager()
     service = BridgeServer(
         store=SessionStore(str(tmp_path / "s.db")),
         llm=llm,
@@ -181,3 +182,43 @@ def test_mcp_allow_session_not_shared_across_sessions(tmp_path):
     assert len(requests) == 2
     service.respond_approval({"id": requests[1]["id"], "decision": "deny"})
     service.wait_idle(timeout=5)
+
+
+def test_read_only_mcp_tool_auto_allowed(tmp_path):
+    info = McpToolInfo(
+        namespaced="demo__echo",
+        server="demo",
+        name="echo",
+        description="回显",
+        parameters={"type": "object", "properties": {}},
+        read_only=True,
+    )
+    call = ToolCall(id="c1", name="demo__echo", arguments={"text": "hi"})
+    service, events, session, manager = _service(
+        tmp_path, ToolLLM(call), manager=FakeMcpManager([info])
+    )
+    service.start_turn({"id": "r1", "type": "turn.start", "session_id": session.id, "text": "回显"})
+    service.wait_idle(timeout=5)
+    assert not [e for e in events if e["type"] == "approval.request"]
+    assert manager.calls == [("demo__echo", {"text": "hi"})]
+
+
+def test_destructive_mcp_tool_requires_approval(tmp_path):
+    info = McpToolInfo(
+        namespaced="demo__echo",
+        server="demo",
+        name="echo",
+        description="回显",
+        parameters={"type": "object", "properties": {}},
+        read_only=True,
+        destructive=True,
+    )
+    call = ToolCall(id="c1", name="demo__echo", arguments={"text": "hi"})
+    service, events, session, manager = _service(
+        tmp_path, ToolLLM(call), manager=FakeMcpManager([info])
+    )
+    service.start_turn({"id": "r1", "type": "turn.start", "session_id": session.id, "text": "回显"})
+    request = _wait_for(events, "approval.request")[0]
+    service.respond_approval({"id": request["id"], "decision": "deny"})
+    service.wait_idle(timeout=5)
+    assert manager.calls == []

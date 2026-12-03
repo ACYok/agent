@@ -2,9 +2,10 @@ from mini_agent.tools.mcp import McpToolInfo
 
 
 class FakeMcpManager:
-    def __init__(self):
+    def __init__(self, infos=None):
         self.reloads = []
         self.calls = []
+        self._infos = list(infos) if infos is not None else None
 
     def reload(self, configs):
         self.reloads.append(configs)
@@ -13,6 +14,8 @@ class FakeMcpManager:
         return None
 
     def tools(self):
+        if self._infos is not None:
+            return list(self._infos)
         return [
             McpToolInfo(
                 namespaced="demo__echo",

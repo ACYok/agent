@@ -4,9 +4,9 @@ from typing import Callable
 
 from apps.bridge.diffing import snippet_diff, unified_diff_text
 from mini_agent.core.types import ToolCall
+from mini_agent.tools.registry import Tool
 from mini_agent.tools.workspace import resolve_workspace_path
 
-AUTO_APPROVED = {"list_dir", "read_file", "calculator", "get_current_time"}
 
 
 class _PendingApproval:
@@ -99,11 +99,15 @@ class ApprovalGate:
             return None
 
     def request(
-        self, session_id: str, call: ToolCall, cancel_event: threading.Event | None
+        self,
+        session_id: str,
+        call: ToolCall,
+        cancel_event: threading.Event | None,
+        tool: Tool | None = None,
     ) -> bool:
         name = call.name
         arguments = call.arguments
-        if name in AUTO_APPROVED:
+        if tool is not None and tool.read_only and not tool.destructive:
             return True
         if (session_id, name) in self._approval_allowed:
             return True
