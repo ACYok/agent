@@ -235,3 +235,29 @@ def test_monitor_times_out_on_unresponsive_session():
 
     with pytest.raises(RuntimeError, match="健康检查失败"):
         asyncio.run(manager._monitor(state, SlowSession()))
+
+
+def test_late_call_failure_ignored_when_session_replaced():
+    from mini_agent.tools.mcp import _ServerState
+
+    manager = McpManager(lambda servers: None)
+    state = _ServerState(name="x", config={}, status="ready")
+    new_session = object()
+    state.session = new_session
+    assert manager._mark_call_failure(state, object(), RuntimeError("late")) is False
+    assert state.status == "ready"
+    assert state.session is new_session
+
+
+def test_call_failure_marks_current_session_error():
+    from mini_agent.tools.mcp import _ServerState
+
+    statuses = []
+    manager = McpManager(lambda servers: statuses.append(servers))
+    state = _ServerState(name="x", config={}, status="ready")
+    session = object()
+    state.session = session
+    assert manager._mark_call_failure(state, session, RuntimeError("boom")) is True
+    assert state.status == "error"
+    assert state.error == "boom"
+    assert statuses

@@ -146,16 +146,15 @@ class McpManager:
                     or state.loop is None
                 ):
                     raise McpError(f"MCP 工具不可用: {namespaced}")
+                session = state.session
                 future = asyncio.run_coroutine_threadsafe(
-                    state.session.call_tool(info.name, arguments), state.loop
+                    session.call_tool(info.name, arguments), state.loop
                 )
                 try:
                     result = future.result(timeout=self._call_timeout)
                 except Exception as exc:
-                    state.status = "error"
-                    state.error = str(exc) or exc.__class__.__name__
-                    self._emit_status()
-                    self._wake_loop(state)
+                    future.cancel()
+                    self._mark_call_failure(state, session, exc)
                     raise McpError(f"MCP 调用失败: {exc}") from exc
                 return flatten_content(result.content)
         raise McpError(f"MCP 工具不存在: {namespaced}")
@@ -201,6 +200,18 @@ class McpManager:
                     )
                 )
         return infos
+
+    def _mark_call_failure(
+        self, state: _ServerState, session, exc: Exception
+    ) -> bool:
+        with self._lock:
+            if state.session is not session:
+                return False
+            state.status = "error"
+            state.error = str(exc) or exc.__class__.__name__
+        self._emit_status()
+        self._wake_loop(state)
+        return True
 
     def _wake_loop(self, state: _ServerState) -> None:
         loop = state.loop
