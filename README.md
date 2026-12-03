@@ -91,17 +91,6 @@ python examples/mcp_demo_server.py
 
 在桌面版「设置 → MCP 服务器」添加：名称 `demo`、命令 `python`、参数 `examples/mcp_demo_server.py`。保存后状态变为「运行中」，工具数为 2（`echo`、`add`）。
 
-## 当前进度
-
-| 阶段 | 内容 | 状态 |
-|---|---|---|
-| Phase 0 | Python CLI agent：循环、工具、上下文、流式 | ✅ 完成 |
-| Phase 1 | 桌面端骨架：Electron 壳、Python 桥接、流式聊天、会话持久化、设置 | ✅ 完成 |
-| Phase 2 | 工作区工具（读/写/编辑文件、执行命令）、审批弹窗、工具卡片、工作区选择 | ✅ 完成 |
-| Phase 3 | MCP 接入（stdio server 配置、工具发现、审批） | ✅ 完成 |
-| Phase 4A | diff 视图、深色模式、交互修复 | ✅ 完成 |
-| Phase 4B | 打包 Windows 安装包（内置 Python 运行时 + electron-builder） | ✅ 完成 |
-
 ## 组成部件对照
 
 | 部件 | CLI 版 | 桌面版 |
@@ -144,10 +133,3 @@ Python 测试约 119 个，桌面端 57 个，全部离线运行（用假模型�
 ## 换模型 / 换平台
 
 `src/mini_agent/llm/client.py` 是唯一接触厂商接口的文件。接其他 OpenAI 兼容平台只需改配置；接非兼容协议时，新增一个实现 `LLMClient` 的类即可，其他文件不动。
-
-## 设计文档
-
-- 内核与外壳重构设计：`docs/superpowers/specs/2026-12-03-agent-kernel-shell-design.md`
-- 重构实施计划：`docs/superpowers/plans/2026-12-03-agent-kernel-shell.md`
-- 桌面端设计：`docs/superpowers/specs/2026-11-27-desktop-agent-design.md`
-- Phase 1 实现计划：`docs/superpowers/plans/2026-11-27-desktop-agent-phase1.md`
