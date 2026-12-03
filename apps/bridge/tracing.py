@@ -1,4 +1,5 @@
 import json
+import sys
 import threading
 import time
 import uuid
@@ -20,8 +21,11 @@ class JsonlTracer:
         return str(self._path)
 
     def record(self, event: TraceEvent) -> None:
-        payload = {"ts": time.time(), "type": event.type, "data": event.data}
-        line = json.dumps(payload, ensure_ascii=False)
-        with self._lock:
-            with self._path.open("a", encoding="utf-8") as handle:
-                handle.write(line + "\n")
+        try:
+            payload = {"ts": time.time(), "type": event.type, "data": event.data}
+            line = json.dumps(payload, ensure_ascii=False)
+            with self._lock:
+                with self._path.open("a", encoding="utf-8") as handle:
+                    handle.write(line + "\n")
+        except Exception as exc:
+            print(f"[trace] 写入失败: {exc}", file=sys.stderr)

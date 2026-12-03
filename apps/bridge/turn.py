@@ -8,6 +8,7 @@ from apps.bridge.sessions import SessionStore
 from apps.bridge.tracing import JsonlTracer
 from mini_agent.context.conversation import Conversation
 from mini_agent.core.agent import Agent
+from mini_agent.core.trace import TraceEvent
 from mini_agent.core.types import Message
 from mini_agent.llm.client import LLMClient
 from mini_agent.tools.builtin import create_builtin_tools
@@ -38,6 +39,13 @@ def run_turn(
     cancel_event: threading.Event | None,
 ) -> None:
     steps = 0
+    tracer = None
+    if deps.trace_dir:
+        try:
+            tracer = JsonlTracer(deps.trace_dir, session_id)
+        except Exception:
+            tracer = None
+    completed = False
     try:
         session, history = deps.store.load(session_id)
         workspace = session.workspace
@@ -57,6 +65,13 @@ def run_turn(
                     "steps": 0,
                 }
             )
+            if tracer is not None:
+                tracer.record(
+                    TraceEvent(
+                        "turn_end",
+                        {"stop_reason": "error", "steps": 0, "text": ""},
+                    )
+                )
             return
         conversation = Conversation()
         conversation.messages = list(history)
@@ -69,12 +84,6 @@ def run_turn(
             ),
             McpToolSource(deps.mcp_manager),
         )
-        tracer = None
-        if deps.trace_dir:
-            try:
-                tracer = JsonlTracer(deps.trace_dir, session_id)
-            except Exception:
-                tracer = None
         agent = Agent(
             llm=deps.llm,
             tools=registry,
@@ -112,6 +121,7 @@ def run_turn(
                 }
             ),
         )
+        completed = True
         steps = result.steps
         interrupted = result.stop_reason == "cancelled"
         for message in conversation.messages[len(history) + 1 :]:
@@ -133,6 +143,13 @@ def run_turn(
             }
         )
     except Exception as exc:
+        if tracer is not None and not completed:
+            tracer.record(
+                TraceEvent(
+                    "turn_end",
+                    {"stop_reason": "error", "steps": steps, "text": ""},
+                )
+            )
         deps.emit({"type": "error", "id": request_id, "message": str(exc)})
         deps.emit(
             {

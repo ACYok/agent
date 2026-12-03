@@ -56,3 +56,43 @@ def test_turn_writes_trace_file(tmp_path):
     types = [line["type"] for line in lines]
     assert types[0] == "turn_start"
     assert types[-1] == "turn_end"
+
+
+def test_record_failure_is_swallowed(tmp_path):
+    from pathlib import Path
+
+    tracer = JsonlTracer(str(tmp_path), "s1")
+    Path(tracer.path).mkdir()
+    tracer.record(TraceEvent("x", {}))
+
+
+def test_failed_turn_records_error_end(tmp_path):
+    class FailingLLM:
+        model = "x"
+
+        def complete_stream(self, messages, tools):
+            raise RuntimeError("boom")
+            yield
+
+    events = []
+    service = BridgeServer(
+        store=SessionStore(str(tmp_path / "s.db")),
+        llm=FailingLLM(),
+        emit=events.append,
+        system_prompt="s",
+        mcp_manager=FakeMcpManager(),
+        trace_dir=str(tmp_path / "traces"),
+    )
+    session = service.store.create(str(tmp_path))
+    service.start_turn(
+        {"id": "r1", "type": "turn.start", "session_id": session.id, "text": "hi"}
+    )
+    service.wait_idle(timeout=2)
+    files = list((tmp_path / "traces").glob("*.jsonl"))
+    assert len(files) == 1
+    lines = [
+        json.loads(line)
+        for line in files[0].read_text(encoding="utf-8").splitlines()
+    ]
+    assert lines[-1]["type"] == "turn_end"
+    assert lines[-1]["data"]["stop_reason"] == "error"

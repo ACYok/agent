@@ -35,7 +35,7 @@ import json
 from dataclasses import dataclass
 from typing import Iterable, Iterator, Protocol
 
-from openai import OpenAI
+from openai import BadRequestError, OpenAI
 
 from mini_agent.core.types import LLMResponse, Message, ToolCall
 
@@ -177,11 +177,16 @@ class OpenAICompatClient:
     def complete_stream(
         self, messages: list[Message], tools: list[dict]
     ) -> Iterator[StreamDelta | StreamDone]:
-        stream = self._client.chat.completions.create(
+        options = dict(
             model=self.model,
             messages=to_wire_messages(messages),
             tools=tools or None,
             stream=True,
-            stream_options={"include_usage": True},
         )
+        try:
+            stream = self._client.chat.completions.create(
+                **options, stream_options={"include_usage": True}
+            )
+        except BadRequestError:
+            stream = self._client.chat.completions.create(**options)
         yield from iter_completion_events(stream)

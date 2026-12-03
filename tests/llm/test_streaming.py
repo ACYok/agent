@@ -79,3 +79,33 @@ def test_streaming_usage_is_captured():
         "completion_tokens": 2,
         "total_tokens": 3,
     }
+
+
+def test_streaming_retries_without_stream_options():
+    import httpx
+    from openai import BadRequestError
+
+    from mini_agent.llm.client import OpenAICompatClient
+
+    request = httpx.Request("POST", "https://example.com")
+    response = httpx.Response(400, request=request)
+    error = BadRequestError("bad", response=response, body=None)
+
+    client = OpenAICompatClient(
+        api_key="k", base_url="https://example.com", model="m"
+    )
+    calls = []
+
+    class Completions:
+        def create(self, **kwargs):
+            calls.append(kwargs)
+            if "stream_options" in kwargs:
+                raise error
+            return iter([])
+
+    client._client = SimpleNamespace(
+        chat=SimpleNamespace(completions=Completions())
+    )
+    list(client.complete_stream([], []))
+    assert len(calls) == 2
+    assert "stream_options" not in calls[1]
