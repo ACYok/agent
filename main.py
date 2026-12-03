@@ -4,7 +4,7 @@ from mini_agent.config.settings import load_settings
 from mini_agent.context.conversation import Conversation
 from mini_agent.core.agent import Agent
 from mini_agent.llm.client import OpenAICompatClient
-from prompts import SYSTEM_PROMPT
+from mini_agent.prompts.loader import load_prompt
 from mini_agent.tools.builtin import create_builtin_registry
 
 
@@ -19,7 +19,7 @@ def main() -> None:
     agent = Agent(
         llm=client,
         tools=create_builtin_registry(),
-        system_prompt=SYSTEM_PROMPT,
+        system_prompt=load_prompt("system"),
         max_steps=settings.max_steps,
         on_event=print,
     )

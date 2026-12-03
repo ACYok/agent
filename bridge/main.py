@@ -10,7 +10,7 @@ from bridge.service import BridgeService
 from bridge.sessions import SessionStore
 from mini_agent.config.settings import load_settings
 from mini_agent.llm.client import OpenAICompatClient
-from prompts import SYSTEM_PROMPT
+from mini_agent.prompts.loader import load_prompt
 
 
 class JsonLineWriter:
@@ -49,7 +49,7 @@ def main() -> None:
         store=store,
         llm=llm,
         emit=writer.send,
-        system_prompt=os.environ.get("AGENT_SYSTEM_PROMPT", SYSTEM_PROMPT),
+        system_prompt=os.environ.get("AGENT_SYSTEM_PROMPT") or load_prompt("system"),
         max_steps=settings.max_steps,
     )
     writer.send({"type": "ready"})
