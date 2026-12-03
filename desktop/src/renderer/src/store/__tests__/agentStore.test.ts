@@ -13,6 +13,10 @@ function reset() {
     pendingTurn: null,
     pendingApproval: null,
     mcpServers: [],
+    traceFiles: [],
+    traceEvents: [],
+    traceName: null,
+    traceLoading: false,
   });
 }
 
@@ -203,5 +207,28 @@ describe("agentStore.applyEvent", () => {
       tool: "write_file", arguments: {}, preview: "p", diff: "+hello",
     } as never);
     expect(useAgentStore.getState().pendingApproval?.diff).toBe("+hello");
+  });
+});
+
+describe("agentStore traces", () => {
+  beforeEach(reset);
+
+  it("stores trace list and events", () => {
+    useAgentStore.getState().applyEvent({
+      type: "trace.list.result",
+      session_id: "s1",
+      traces: [
+        { name: "s1-1-a.jsonl", size: 10, modified_at: "2026-01-01T00:00:00" }
+      ]
+    } as never);
+    expect(useAgentStore.getState().traceFiles).toHaveLength(1);
+
+    useAgentStore.getState().applyEvent({
+      type: "trace.load.result",
+      session_id: "s1",
+      name: "s1-1-a.jsonl",
+      events: [{ ts: 1, type: "turn_start", data: {} }]
+    } as never);
+    expect(useAgentStore.getState().traceEvents).toHaveLength(1);
   });
 });

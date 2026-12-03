@@ -6,6 +6,7 @@ import { MessageList } from "./components/MessageList";
 import { Composer } from "./components/Composer";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { ApprovalDialog } from "./components/ApprovalDialog";
+import { TraceDialog } from "./components/TraceDialog";
 import { resolveTheme } from "../../shared/theme";
 import type { DesktopApi, Settings } from "../../shared/protocol";
 
@@ -28,7 +29,12 @@ export default function App() {
   const error = useAgentStore((state) => state.error);
   const pendingApproval = useAgentStore((state) => state.pendingApproval);
   const mcpServers = useAgentStore((state) => state.mcpServers);
+  const traceFiles = useAgentStore((state) => state.traceFiles);
+  const traceEvents = useAgentStore((state) => state.traceEvents);
+  const traceName = useAgentStore((state) => state.traceName);
+  const traceLoading = useAgentStore((state) => state.traceLoading);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [traceOpen, setTraceOpen] = useState(false);
   const pendingRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -124,6 +130,18 @@ export default function App() {
               工作区：{workspaceName || "未选择"}
             </span>
             <span>{settings?.model ?? EMPTY_SETTINGS.model}</span>
+            {activeSessionId && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTraceOpen(true);
+                  useAgentStore.getState().openTraces(activeSessionId);
+                }}
+                className="text-[var(--accent)]"
+              >
+                轨迹
+              </button>
+            )}
           </div>
         </header>
         {error && (
@@ -168,6 +186,25 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
         onSave={(next) => useAgentStore.getState().saveSettings(next)}
         onReloadMcp={() => useAgentStore.getState().reloadMcp()}
+      />
+      <TraceDialog
+        open={traceOpen}
+        sessionId={activeSessionId}
+        traces={traceFiles}
+        events={traceEvents}
+        selectedName={traceName}
+        loading={traceLoading}
+        onClose={() => setTraceOpen(false)}
+        onRefresh={() => {
+          if (activeSessionId) {
+            useAgentStore.getState().openTraces(activeSessionId);
+          }
+        }}
+        onSelect={(name) => {
+          if (activeSessionId) {
+            useAgentStore.getState().loadTraceFile(activeSessionId, name);
+          }
+        }}
       />
     </div>
   );

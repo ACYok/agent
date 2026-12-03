@@ -7,7 +7,9 @@ import type {
   McpServerStatus,
   SessionMeta,
   Settings,
-  ToolRunStatus
+  ToolRunStatus,
+  TraceEventRecord,
+  TraceFile
 } from "../../../shared/protocol";
 
 interface PendingTurn {
@@ -36,11 +38,17 @@ interface AgentState {
   pendingTurn: PendingTurn | null;
   pendingApproval: PendingApproval | null;
   mcpServers: McpServerStatus[];
+  traceFiles: TraceFile[];
+  traceEvents: TraceEventRecord[];
+  traceName: string | null;
+  traceLoading: boolean;
   applyEvent: (event: AgentEvent) => void;
   sendTurn: (text: string) => void;
   cancelTurn: () => void;
   respondApproval: (decision: "allow_once" | "allow_session" | "deny") => void;
   reloadMcp: () => void;
+  openTraces: (sessionId: string) => void;
+  loadTraceFile: (sessionId: string, name: string) => void;
   newSession: (workspace: string) => void;
   loadSession: (id: string) => void;
   deleteSession: (id: string) => void;
@@ -92,6 +100,10 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   pendingTurn: null,
   pendingApproval: null,
   mcpServers: [],
+  traceFiles: [],
+  traceEvents: [],
+  traceName: null,
+  traceLoading: false,
 
   applyEvent: (event) => {
     const state = get();
@@ -281,6 +293,30 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       case "mcp.servers":
         set({ mcpServers: event.servers });
         break;
+      case "trace.list.result": {
+        const files = event.traces;
+        set({ traceFiles: files, traceLoading: false });
+        const first = files[0];
+        if (first) {
+          set({ traceName: first.name, traceEvents: [], traceLoading: true });
+          send({
+            id: newId(),
+            type: "trace.load",
+            session_id: event.session_id,
+            name: first.name
+          });
+        } else {
+          set({ traceName: null, traceEvents: [] });
+        }
+        break;
+      }
+      case "trace.load.result":
+        set({
+          traceName: event.name,
+          traceEvents: event.events,
+          traceLoading: false
+        });
+        break;
       case "error": {
         const pending = state.pendingTurn;
         if (pending && event.id === pending.requestId) {
@@ -291,10 +327,15 @@ export const useAgentStore = create<AgentState>((set, get) => ({
             isStreaming: false,
             pendingTurn: null,
             pendingApproval: null,
-            error: event.message
+            error: event.message,
+            traceLoading: false
           });
         } else {
-          set({ error: event.message, pendingApproval: null });
+          set({
+            error: event.message,
+            pendingApproval: null,
+            traceLoading: false
+          });
         }
         break;
       }
@@ -354,6 +395,21 @@ export const useAgentStore = create<AgentState>((set, get) => ({
 
   reloadMcp: () => {
     send({ id: newId(), type: "mcp.reload" });
+  },
+
+  openTraces: (sessionId) => {
+    set({
+      traceFiles: [],
+      traceEvents: [],
+      traceName: null,
+      traceLoading: true
+    });
+    send({ id: newId(), type: "trace.list", session_id: sessionId });
+  },
+
+  loadTraceFile: (sessionId, name) => {
+    set({ traceName: name, traceEvents: [], traceLoading: true });
+    send({ id: newId(), type: "trace.load", session_id: sessionId, name });
   },
 
   newSession: (workspace) => {

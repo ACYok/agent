@@ -71,6 +71,18 @@ export interface ChatMessage {
   output?: string;
 }
 
+export interface TraceFile {
+  name: string;
+  size: number;
+  modified_at: string;
+}
+
+export interface TraceEventRecord {
+  ts: number;
+  type: string;
+  data: Record<string, unknown>;
+}
+
 export type AgentRequest =
   | { id: string; type: "session.create"; workspace: string }
   | { id: string; type: "session.list" }
@@ -80,6 +92,8 @@ export type AgentRequest =
   | { id: string; type: "turn.cancel"; session_id: string }
   | { id: string; type: "approval.response"; decision: string }
   | { id: string; type: "mcp.reload" }
+  | { id: string; type: "trace.list"; session_id: string }
+  | { id: string; type: "trace.load"; session_id: string; name: string }
   | {
       id: string;
       type: "settings.update";
@@ -123,6 +137,17 @@ export type AgentEvent =
       diff?: string;
     }
   | { type: "mcp.servers"; servers: McpServerStatus[] }
+  | {
+      type: "trace.list.result";
+      session_id: string;
+      traces: TraceFile[];
+    }
+  | {
+      type: "trace.load.result";
+      session_id: string;
+      name: string;
+      events: TraceEventRecord[];
+    }
   | { type: "error"; id?: string; message: string };
 
 export interface DesktopApi {
