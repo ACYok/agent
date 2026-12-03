@@ -8,6 +8,11 @@ from typing import Callable
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
+from mini_agent.tools.mcp_config import (
+    McpConfigError,
+    McpServerConfig,
+    parse_server_config,
+)
 from mini_agent.tools.mcp_tools import (
     filtered_env,
     flatten_content,
@@ -43,7 +48,7 @@ class McpToolInfo:
 @dataclass
 class _ServerState:
     name: str
-    config: dict
+    config: McpServerConfig | None
     thread: threading.Thread | None = None
     loop: asyncio.AbstractEventLoop | None = None
     session: ClientSession | None = None
@@ -79,20 +84,30 @@ class McpManager:
         self._states: dict[str, _ServerState] = {}
         self._used_names: set[str] = set()
 
-    def reload(self, configs: dict[str, dict]) -> None:
+    def reload(self, configs: dict[str, object]) -> None:
         with self._reload_lock:
             self.stop()
-            with self._lock:
-                self._used_names = set()
-                self._states = {
-                    name: _ServerState(name=name, config=dict(config))
-                    for name, config in configs.items()
-                }
-                states = list(self._states.values())
-            for state in states:
-                if not state.config.get("enabled", True):
+            states: dict[str, _ServerState] = {}
+            for name, raw in configs.items():
+                try:
+                    config = parse_server_config(name, raw)
+                except McpConfigError as exc:
+                    state = _ServerState(
+                        name=name, config=None, status="error", error=str(exc)
+                    )
+                    state.ready.set()
+                    states[name] = state
+                    continue
+                state = _ServerState(name=name, config=config)
+                if not config.enabled:
                     state.status = "disabled"
                     state.ready.set()
+                states[name] = state
+            with self._lock:
+                self._used_names = set()
+                self._states = states
+            for state in states.values():
+                if state.config is None or not state.config.enabled:
                     continue
                 state.thread = threading.Thread(
                     target=self._run_server, args=(state,), daemon=True
@@ -258,13 +273,16 @@ class McpManager:
     async def _connect_once(self, state: _ServerState) -> None:
         if state.stop_requested.is_set():
             return
+        config = state.config
+        if config is None:
+            return
         wake = asyncio.Event()
         with self._lock:
             state.wake = wake
-        env = filtered_env(os.environ, state.config.get("env") or {})
+        env = filtered_env(os.environ, config.env)
         params = StdioServerParameters(
-            command=str(state.config.get("command", "")),
-            args=[str(arg) for arg in state.config.get("args") or []],
+            command=config.command,
+            args=list(config.args),
             env=env,
             cwd=os.getcwd(),
         )

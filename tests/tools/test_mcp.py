@@ -209,7 +209,7 @@ def test_monitor_raises_on_ping_failure():
     manager = McpManager(
         lambda servers: None, health_interval=0.05, health_timeout=0.05
     )
-    state = _ServerState(name="x", config={})
+    state = _ServerState(name="x", config=None)
     state.wake = asyncio.Event()
 
     class BadSession:
@@ -226,7 +226,7 @@ def test_monitor_times_out_on_unresponsive_session():
     manager = McpManager(
         lambda servers: None, health_interval=0.05, health_timeout=0.05
     )
-    state = _ServerState(name="x", config={})
+    state = _ServerState(name="x", config=None)
     state.wake = asyncio.Event()
 
     class SlowSession:
@@ -241,7 +241,7 @@ def test_late_call_failure_ignored_when_session_replaced():
     from mini_agent.tools.mcp import _ServerState
 
     manager = McpManager(lambda servers: None)
-    state = _ServerState(name="x", config={}, status="ready")
+    state = _ServerState(name="x", config=None, status="ready")
     new_session = object()
     state.session = new_session
     assert manager._mark_call_failure(state, object(), RuntimeError("late")) is False
@@ -254,10 +254,29 @@ def test_call_failure_marks_current_session_error():
 
     statuses = []
     manager = McpManager(lambda servers: statuses.append(servers))
-    state = _ServerState(name="x", config={}, status="ready")
+    state = _ServerState(name="x", config=None, status="ready")
     session = object()
     state.session = session
     assert manager._mark_call_failure(state, session, RuntimeError("boom")) is True
     assert state.status == "error"
     assert state.error == "boom"
     assert statuses
+
+
+def test_invalid_config_marks_error_without_blocking_others():
+    manager = McpManager(lambda servers: None)
+    manager.reload(
+        {
+            "bad": {"command": ""},
+            "demo": _config(sys.executable, [DEMO_SERVER]),
+        }
+    )
+    try:
+        manager.wait_ready(timeout=30)
+        statuses = {s["name"]: s for s in manager.status()}
+        assert statuses["bad"]["status"] == "error"
+        assert "command" in statuses["bad"]["error"]
+        assert statuses["demo"]["status"] == "ready"
+        assert {info.server for info in manager.tools()} == {"demo"}
+    finally:
+        manager.stop()
