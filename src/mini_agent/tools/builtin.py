@@ -44,9 +44,8 @@ def get_current_time() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
-def create_builtin_registry() -> ToolRegistry:
-    registry = ToolRegistry()
-    registry.register(
+def create_builtin_tools() -> list[Tool]:
+    return [
         Tool(
             name="calculator",
             description="计算四则运算表达式并返回结果",
@@ -61,14 +60,18 @@ def create_builtin_registry() -> ToolRegistry:
                 "required": ["expression"],
             },
             func=calculator,
-        )
-    )
-    registry.register(
+        ),
         Tool(
             name="get_current_time",
             description="获取当前本地时间",
             parameters={"type": "object", "properties": {}, "required": []},
             func=get_current_time,
-        )
-    )
+        ),
+    ]
+
+
+def create_builtin_registry() -> ToolRegistry:
+    registry = ToolRegistry()
+    for tool in create_builtin_tools():
+        registry.register(tool)
     return registry

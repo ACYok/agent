@@ -1,5 +1,8 @@
 from dataclasses import dataclass
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
+
+if TYPE_CHECKING:
+    from mini_agent.tools.source import ToolSource
 
 
 @dataclass
@@ -16,6 +19,14 @@ class ToolRegistry:
 
     def register(self, tool: Tool) -> None:
         self._tools[tool.name] = tool
+
+    @classmethod
+    def from_sources(cls, *sources: "ToolSource") -> "ToolRegistry":
+        registry = cls()
+        for source in sources:
+            for tool in source.tools():
+                registry.register(tool)
+        return registry
 
     def specs(self) -> list[dict]:
         return [
