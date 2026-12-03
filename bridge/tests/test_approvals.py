@@ -1,7 +1,7 @@
 import threading
 
 from bridge.sessions import SessionStore
-from bridge.service import BridgeService
+from bridge.server import BridgeServer
 from fakes import FakeMcpManager
 from mini_agent.core.types import LLMResponse, ToolCall
 from mini_agent.llm.client import StreamDelta, StreamDone
@@ -25,7 +25,7 @@ class ToolLLM:
 
 def _service(tmp_path, workspace, llm):
     events = []
-    service = BridgeService(
+    service = BridgeServer(
         store=SessionStore(str(tmp_path / "s.db")),
         llm=llm,
         emit=events.append,
@@ -212,5 +212,5 @@ def test_write_preview_contains_content(tmp_path):
     service, events, session = _service(
         tmp_path, tmp_path, ToolLLM(ToolCall(id="c1", name="read_file", arguments={"path": "a"}))
     )
-    preview = service._preview("write_file", {"path": "a.txt", "content": "秘密内容"})
+    preview = service.approvals.preview("write_file", {"path": "a.txt", "content": "秘密内容"})
     assert "秘密内容" in preview

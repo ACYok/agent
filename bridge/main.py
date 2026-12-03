@@ -6,7 +6,7 @@ from typing import Iterable, Iterator, TextIO
 from dotenv import load_dotenv
 
 from bridge.protocol import decode_line, encode_line
-from bridge.service import BridgeService
+from bridge.server import BridgeServer
 from bridge.sessions import SessionStore
 from mini_agent.config.settings import load_settings
 from mini_agent.llm.client import OpenAICompatClient
@@ -51,7 +51,7 @@ def main() -> None:
             {"type": "mcp.servers", "servers": servers}
         )
     )
-    service = BridgeService(
+    service = BridgeServer(
         store=store,
         llm=llm,
         emit=writer.send,

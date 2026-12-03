@@ -1,7 +1,7 @@
 import threading
 
 from bridge.sessions import SessionStore
-from bridge.service import BridgeService
+from bridge.server import BridgeServer
 from fakes import FakeMcpManager
 from mini_agent.core.types import LLMResponse
 from mini_agent.llm.client import StreamDelta, StreamDone
@@ -26,7 +26,7 @@ class FailingLLM:
 
 def _service(tmp_path, llm):
     events = []
-    service = BridgeService(
+    service = BridgeServer(
         store=SessionStore(str(tmp_path / "s.db")),
         llm=llm,
         emit=events.append,
