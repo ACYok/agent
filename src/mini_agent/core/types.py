@@ -24,6 +24,7 @@ class Message:
 class LLMResponse:
     text: str | None
     tool_calls: list[ToolCall] = field(default_factory=list)
+    usage: dict | None = None
 
 
 @dataclass

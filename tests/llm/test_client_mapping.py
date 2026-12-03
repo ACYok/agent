@@ -70,3 +70,11 @@ def test_parse_message_invalid_arguments_becomes_empty_dict():
 
     response = parse_message(None, [_raw_call("call_2", "calculator", "")])
     assert response.tool_calls[0].arguments == {}
+
+
+def test_parse_message_attaches_usage():
+    from types import SimpleNamespace
+
+    usage = SimpleNamespace(model_dump=lambda: {"total_tokens": 3})
+    response = parse_message("hi", None, usage)
+    assert response.usage == {"total_tokens": 3}

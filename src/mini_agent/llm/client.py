@@ -58,12 +58,26 @@ class LLMClient(Protocol):
     ) -> Iterator[StreamDelta | StreamDone]: ...
 
 
+def usage_to_dict(usage) -> dict | None:
+    if usage is None:
+        return None
+    if hasattr(usage, "model_dump"):
+        return usage.model_dump()
+    if isinstance(usage, dict):
+        return dict(usage)
+    return None
+
+
 def iter_completion_events(
     chunks: Iterable,
 ) -> Iterator[StreamDelta | StreamDone]:
     text_parts: list[str] = []
     tool_parts: dict[int, dict] = {}
+    usage_payload: dict | None = None
     for chunk in chunks:
+        usage = getattr(chunk, "usage", None)
+        if usage is not None:
+            usage_payload = usage_to_dict(usage)
         if not chunk.choices:
             continue
         delta = chunk.choices[0].delta
@@ -91,7 +105,11 @@ def iter_completion_events(
             arguments = {}
         calls.append(ToolCall(id=part["id"], name=part["name"], arguments=arguments))
     yield StreamDone(
-        LLMResponse(text="".join(text_parts) if text_parts else None, tool_calls=calls)
+        LLMResponse(
+            text="".join(text_parts) if text_parts else None,
+            tool_calls=calls,
+            usage=usage_payload,
+        )
     )
 
 
@@ -129,7 +147,9 @@ def to_wire_messages(messages: list[Message]) -> list[dict]:
     return wire
 
 
-def parse_message(text: str | None, raw_tool_calls: list | None) -> LLMResponse:
+def parse_message(
+    text: str | None, raw_tool_calls: list | None, usage=None
+) -> LLMResponse:
     calls: list[ToolCall] = []
     for raw in raw_tool_calls or []:
         try:
@@ -137,7 +157,7 @@ def parse_message(text: str | None, raw_tool_calls: list | None) -> LLMResponse:
         except json.JSONDecodeError:
             arguments = {}
         calls.append(ToolCall(id=raw.id, name=raw.function.name, arguments=arguments))
-    return LLMResponse(text=text, tool_calls=calls)
+    return LLMResponse(text=text, tool_calls=calls, usage=usage_to_dict(usage))
 
 
 class OpenAICompatClient:
@@ -152,7 +172,7 @@ class OpenAICompatClient:
             tools=tools or None,
         )
         message = completion.choices[0].message
-        return parse_message(message.content, message.tool_calls)
+        return parse_message(message.content, message.tool_calls, completion.usage)
 
     def complete_stream(
         self, messages: list[Message], tools: list[dict]
@@ -162,5 +182,6 @@ class OpenAICompatClient:
             messages=to_wire_messages(messages),
             tools=tools or None,
             stream=True,
+            stream_options={"include_usage": True},
         )
         yield from iter_completion_events(stream)

@@ -47,3 +47,35 @@ def test_tool_call_without_arguments_uses_empty_dict():
 
 def test_empty_stream_returns_empty_response():
     assert list(iter_completion_events([])) == [StreamDone(LLMResponse(None, []))]
+
+
+def test_streaming_usage_is_captured():
+    class Usage:
+        def model_dump(self):
+            return {
+                "prompt_tokens": 1,
+                "completion_tokens": 2,
+                "total_tokens": 3,
+            }
+
+    class Delta:
+        content = None
+        tool_calls = None
+
+    class Choice:
+        def __init__(self):
+            self.delta = Delta()
+
+    class Chunk:
+        def __init__(self, choices=(), usage=None):
+            self.choices = list(choices)
+            self.usage = usage
+
+    events = list(
+        iter_completion_events([Chunk([Choice()]), Chunk([], Usage())])
+    )
+    assert events[-1].response.usage == {
+        "prompt_tokens": 1,
+        "completion_tokens": 2,
+        "total_tokens": 3,
+    }
