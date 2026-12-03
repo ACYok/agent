@@ -107,7 +107,12 @@ class ApprovalGate:
     ) -> bool:
         name = call.name
         arguments = call.arguments
-        if tool is not None and tool.read_only and not tool.destructive:
+        if (
+            tool is not None
+            and tool.trusted
+            and tool.read_only
+            and not tool.destructive
+        ):
             return True
         if (session_id, name) in self._approval_allowed:
             return True

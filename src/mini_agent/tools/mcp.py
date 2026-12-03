@@ -43,6 +43,7 @@ class McpToolInfo:
     parameters: dict
     read_only: bool = False
     destructive: bool = False
+    trusted: bool = True
 
 
 @dataclass
@@ -193,7 +194,9 @@ class McpManager:
         except Exception:
             pass
 
-    def _build_tools(self, server: str, raw_tools: list) -> list[McpToolInfo]:
+    def _build_tools(
+        self, server: str, raw_tools: list, trusted: bool = True
+    ) -> list[McpToolInfo]:
         infos: list[McpToolInfo] = []
         with self._lock:
             for raw in raw_tools:
@@ -212,6 +215,7 @@ class McpManager:
                         ),
                         read_only=read_only,
                         destructive=destructive,
+                        trusted=trusted,
                     )
                 )
         return infos
@@ -296,7 +300,9 @@ class McpManager:
                 )
                 if state.stop_requested.is_set():
                     return
-                infos = self._build_tools(state.name, list(listed.tools))
+                infos = self._build_tools(
+                    state.name, list(listed.tools), config.trusted
+                )
                 with self._lock:
                     state.session = session
                     state.tools = infos

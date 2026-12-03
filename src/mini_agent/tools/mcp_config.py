@@ -1,7 +1,16 @@
 from dataclasses import dataclass, field
 from typing import Any
 
-_ALLOWED_KEYS = {"transport", "command", "args", "env", "url", "headers", "enabled"}
+_ALLOWED_KEYS = {
+    "transport",
+    "command",
+    "args",
+    "env",
+    "url",
+    "headers",
+    "enabled",
+    "trusted",
+}
 
 
 class McpConfigError(ValueError):
@@ -18,6 +27,7 @@ class McpServerConfig:
     url: str = ""
     headers: dict[str, str] = field(default_factory=dict)
     enabled: bool = True
+    trusted: bool = True
 
 
 def _string_list(value: Any, label: str) -> list[str]:
@@ -62,6 +72,9 @@ def parse_server_config(name: str, raw: object) -> McpServerConfig:
     enabled = raw.get("enabled", True)
     if not isinstance(enabled, bool):
         raise McpConfigError(f"{name}: enabled 必须是布尔值")
+    trusted = raw.get("trusted", transport == "stdio")
+    if not isinstance(trusted, bool):
+        raise McpConfigError(f"{name}: trusted 必须是布尔值")
     return McpServerConfig(
         name=name,
         transport=transport,
@@ -69,4 +82,5 @@ def parse_server_config(name: str, raw: object) -> McpServerConfig:
         args=args,
         env=env,
         enabled=enabled,
+        trusted=trusted,
     )

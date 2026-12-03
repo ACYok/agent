@@ -13,7 +13,10 @@ def _tool(name: str, result: str = "ok") -> Tool:
 
 
 def _info(
-    namespaced: str, read_only: bool = False, destructive: bool = False
+    namespaced: str,
+    read_only: bool = False,
+    destructive: bool = False,
+    trusted: bool = True,
 ) -> McpToolInfo:
     return McpToolInfo(
         namespaced=namespaced,
@@ -23,6 +26,7 @@ def _info(
         parameters={"type": "object", "properties": {}},
         read_only=read_only,
         destructive=destructive,
+        trusted=trusted,
     )
 
 
@@ -99,3 +103,11 @@ def test_registry_get_returns_tool():
     registry = ToolRegistry.from_sources(ToolListSource(lambda: [_tool("a")]))
     assert registry.get("a").name == "a"
     assert registry.get("missing") is None
+
+
+def test_mcp_source_carries_trust():
+    source = McpToolSource(
+        FakeManager([_info("demo__echo", read_only=True, trusted=False)])
+    )
+    tool = source.tools()[0]
+    assert tool.trusted is False

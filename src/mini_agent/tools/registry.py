@@ -13,6 +13,7 @@ class Tool:
     func: Callable[..., object]
     read_only: bool = False
     destructive: bool = False
+    trusted: bool = True
 
 
 class ToolRegistry:

@@ -222,3 +222,24 @@ def test_destructive_mcp_tool_requires_approval(tmp_path):
     service.respond_approval({"id": request["id"], "decision": "deny"})
     service.wait_idle(timeout=5)
     assert manager.calls == []
+
+
+def test_untrusted_read_only_mcp_tool_requires_approval(tmp_path):
+    info = McpToolInfo(
+        namespaced="demo__echo",
+        server="demo",
+        name="echo",
+        description="回显",
+        parameters={"type": "object", "properties": {}},
+        read_only=True,
+        trusted=False,
+    )
+    call = ToolCall(id="c1", name="demo__echo", arguments={"text": "hi"})
+    service, events, session, manager = _service(
+        tmp_path, ToolLLM(call), manager=FakeMcpManager([info])
+    )
+    service.start_turn({"id": "r1", "type": "turn.start", "session_id": session.id, "text": "回显"})
+    request = _wait_for(events, "approval.request")[0]
+    service.respond_approval({"id": request["id"], "decision": "deny"})
+    service.wait_idle(timeout=5)
+    assert manager.calls == []

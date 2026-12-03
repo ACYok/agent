@@ -33,6 +33,7 @@ class McpToolSource:
                 )(info.namespaced),
                 read_only=info.read_only,
                 destructive=info.destructive,
+                trusted=info.trusted,
             )
             for info in self._manager.tools()
         ]

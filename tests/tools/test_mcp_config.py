@@ -60,6 +60,7 @@ def test_parse_rejects_non_object():
     "raw",
     [
         {"command": "python", "enabled": 1},
+        {"command": "python", "trusted": 1},
         {"command": "python", "headers": {"A": "1"}},
         {"command": "python", "transport": "grpc"},
         {"command": "python", "url": 123},
@@ -70,3 +71,12 @@ def test_parse_rejects_non_object():
 def test_parse_rejects_invalid_field_types(raw):
     with pytest.raises(McpConfigError):
         parse_server_config("x", raw)
+
+
+def test_parse_trusted_defaults_true_for_stdio():
+    assert parse_server_config("x", {"command": "python"}).trusted is True
+
+
+def test_parse_preserves_explicit_untrusted():
+    config = parse_server_config("x", {"command": "python", "trusted": False})
+    assert config.trusted is False
