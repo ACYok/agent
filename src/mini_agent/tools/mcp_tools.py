@@ -34,6 +34,16 @@ def mcp_schema_to_parameters(schema: dict | None) -> dict:
     return schema
 
 
+def tool_annotations(raw: object) -> tuple[bool, bool]:
+    annotations = getattr(raw, "annotations", None)
+    if annotations is None:
+        return False, False
+    return (
+        bool(getattr(annotations, "readOnlyHint", False)),
+        bool(getattr(annotations, "destructiveHint", False)),
+    )
+
+
 def _field(item, key: str):
     if isinstance(item, Mapping):
         return item.get(key)

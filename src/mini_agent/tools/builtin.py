@@ -60,12 +60,14 @@ def create_builtin_tools() -> list[Tool]:
                 "required": ["expression"],
             },
             func=calculator,
+            read_only=True,
         ),
         Tool(
             name="get_current_time",
             description="获取当前本地时间",
             parameters={"type": "object", "properties": {}, "required": []},
             func=get_current_time,
+            read_only=True,
         ),
     ]
 

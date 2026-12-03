@@ -11,6 +11,8 @@ class Tool:
     description: str
     parameters: dict
     func: Callable[..., object]
+    read_only: bool = False
+    destructive: bool = False
 
 
 class ToolRegistry:
@@ -27,6 +29,9 @@ class ToolRegistry:
             for tool in source.tools():
                 registry.register(tool)
         return registry
+
+    def get(self, name: str) -> Tool | None:
+        return self._tools.get(name)
 
     def specs(self) -> list[dict]:
         return [

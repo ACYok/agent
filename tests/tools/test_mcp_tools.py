@@ -5,6 +5,9 @@ from mini_agent.tools.mcp_tools import (
     mcp_schema_to_parameters,
     sanitize_component,
 )
+from types import SimpleNamespace
+
+from mini_agent.tools.mcp_tools import tool_annotations
 
 
 def test_sanitize_component():
@@ -63,3 +66,16 @@ def test_filtered_env_removes_secrets():
     assert "DEEPSEEK_API_KEY" not in env
     assert "GITHUB_TOKEN" not in env
     assert "DB_PASSWORD" not in env
+
+
+def test_tool_annotations_maps_hints():
+    raw = SimpleNamespace(
+        annotations=SimpleNamespace(readOnlyHint=True, destructiveHint=False)
+    )
+    assert tool_annotations(raw) == (True, False)
+    raw = SimpleNamespace(
+        annotations=SimpleNamespace(readOnlyHint=True, destructiveHint=True)
+    )
+    assert tool_annotations(raw) == (True, True)
+    assert tool_annotations(SimpleNamespace(annotations=None)) == (False, False)
+    assert tool_annotations(SimpleNamespace()) == (False, False)

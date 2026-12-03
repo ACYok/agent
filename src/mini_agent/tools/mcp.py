@@ -13,6 +13,7 @@ from mini_agent.tools.mcp_tools import (
     flatten_content,
     make_namespaced_name,
     mcp_schema_to_parameters,
+    tool_annotations,
 )
 
 CONNECT_TIMEOUT = 15.0
@@ -31,6 +32,8 @@ class McpToolInfo:
     name: str
     description: str
     parameters: dict
+    read_only: bool = False
+    destructive: bool = False
 
 
 @dataclass
@@ -172,6 +175,7 @@ class McpManager:
                 namespaced = make_namespaced_name(
                     server, getattr(raw, "name", ""), self._used_names
                 )
+                read_only, destructive = tool_annotations(raw)
                 infos.append(
                     McpToolInfo(
                         namespaced=namespaced,
@@ -181,6 +185,8 @@ class McpManager:
                         parameters=mcp_schema_to_parameters(
                             getattr(raw, "inputSchema", None)
                         ),
+                        read_only=read_only,
+                        destructive=destructive,
                     )
                 )
         return infos

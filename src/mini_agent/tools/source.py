@@ -31,6 +31,8 @@ class McpToolSource:
                         namespaced, kwargs
                     )
                 )(info.namespaced),
+                read_only=info.read_only,
+                destructive=info.destructive,
             )
             for info in self._manager.tools()
         ]

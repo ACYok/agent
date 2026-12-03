@@ -12,13 +12,17 @@ def _tool(name: str, result: str = "ok") -> Tool:
     )
 
 
-def _info(namespaced: str) -> McpToolInfo:
+def _info(
+    namespaced: str, read_only: bool = False, destructive: bool = False
+) -> McpToolInfo:
     return McpToolInfo(
         namespaced=namespaced,
         server="demo",
         name=namespaced.split("__", 1)[-1],
         description="回显",
         parameters={"type": "object", "properties": {}},
+        read_only=read_only,
+        destructive=destructive,
     )
 
 
@@ -82,3 +86,16 @@ def test_mcp_call_failure_becomes_tool_error():
     output, ok = registry.execute_result("demo__echo", {})
     assert ok is False
     assert "boom" in output
+
+
+def test_mcp_source_carries_policy():
+    source = McpToolSource(FakeManager([_info("demo__echo", read_only=True)]))
+    tool = source.tools()[0]
+    assert tool.read_only is True
+    assert tool.destructive is False
+
+
+def test_registry_get_returns_tool():
+    registry = ToolRegistry.from_sources(ToolListSource(lambda: [_tool("a")]))
+    assert registry.get("a").name == "a"
+    assert registry.get("missing") is None

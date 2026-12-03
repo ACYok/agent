@@ -92,6 +92,7 @@ def create_workspace_tools(root: str) -> list[Tool]:
                 "required": [],
             },
             func=partial(list_dir, root),
+            read_only=True,
         ),
         Tool(
             name="read_file",
@@ -104,6 +105,7 @@ def create_workspace_tools(root: str) -> list[Tool]:
                 "required": ["path"],
             },
             func=partial(read_file, root),
+            read_only=True,
         ),
         Tool(
             name="write_file",

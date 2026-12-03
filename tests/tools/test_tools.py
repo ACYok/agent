@@ -88,3 +88,10 @@ def test_get_current_time_format():
 def test_create_builtin_registry():
     names = {spec["function"]["name"] for spec in create_builtin_registry().specs()}
     assert names == {"calculator", "get_current_time"}
+
+
+def test_builtin_tools_are_read_only():
+    registry = create_builtin_registry()
+    assert registry.get("calculator").read_only is True
+    assert registry.get("get_current_time").read_only is True
+    assert registry.get("calculator").destructive is False
