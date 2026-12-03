@@ -63,6 +63,7 @@ def main() -> None:
         system_prompt=os.environ.get("AGENT_SYSTEM_PROMPT") or load_prompt("system"),
         mcp_manager=mcp_manager,
         max_steps=settings.max_steps,
+        trace_dir=os.environ.get("AGENT_TRACE_DIR"),
     )
     writer.send({"type": "ready"})
     for line in iter_lines(sys.stdin):

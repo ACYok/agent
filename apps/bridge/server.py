@@ -37,12 +37,14 @@ class BridgeServer:
         system_prompt: str,
         mcp_manager: McpManager,
         max_steps: int = 8,
+        trace_dir: str | None = None,
     ) -> None:
         self.store = store
         self.llm = llm
         self.emit = emit
         self.system_prompt = system_prompt
         self.max_steps = max_steps
+        self.trace_dir = trace_dir
         self.mcp_manager = mcp_manager
         self._lock = threading.Lock()
         self._active: threading.Event | None = None
@@ -59,6 +61,7 @@ class BridgeServer:
             max_steps=max_steps,
             emit=emit,
             approvals=self.approvals,
+            trace_dir=trace_dir,
         )
 
     def _session_workspace(self, session_id: str) -> str:

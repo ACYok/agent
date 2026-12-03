@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "child_process";
+import { dirname, join } from "path";
 import { LineBuffer } from "../shared/line-buffer";
 import { withPathPrefix } from "./launch";
 import type { AgentEvent, AgentRequest } from "../shared/protocol";
@@ -34,6 +35,7 @@ export function buildBridgeEnv(
     DEEPSEEK_BASE_URL: options.baseUrl,
     DEEPSEEK_MODEL: options.model,
     AGENT_DB_PATH: options.dbPath,
+    AGENT_TRACE_DIR: join(dirname(options.dbPath), "traces"),
     PYTHONIOENCODING: "utf-8"
   };
   if (options.pathPrefix) {

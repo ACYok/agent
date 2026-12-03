@@ -5,6 +5,7 @@ from typing import Callable
 
 from apps.bridge.approvals import ApprovalGate
 from apps.bridge.sessions import SessionStore
+from apps.bridge.tracing import JsonlTracer
 from mini_agent.context.conversation import Conversation
 from mini_agent.core.agent import Agent
 from mini_agent.core.types import Message
@@ -26,6 +27,7 @@ class TurnDeps:
     max_steps: int
     emit: Callable[[dict], None]
     approvals: ApprovalGate
+    trace_dir: str | None = None
 
 
 def run_turn(
@@ -67,11 +69,18 @@ def run_turn(
             ),
             McpToolSource(deps.mcp_manager),
         )
+        tracer = None
+        if deps.trace_dir:
+            try:
+                tracer = JsonlTracer(deps.trace_dir, session_id)
+            except Exception:
+                tracer = None
         agent = Agent(
             llm=deps.llm,
             tools=registry,
             system_prompt=deps.system_prompt,
             max_steps=deps.max_steps,
+            tracer=tracer,
         )
         result = agent.run(
             text,

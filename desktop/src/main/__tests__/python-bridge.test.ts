@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { delimiter } from "path";
+import { delimiter, dirname, join } from "path";
 import { PythonBridge, buildBridgeEnv } from "../python-bridge";
 
 function makeBridge(onError: (message: string) => void): PythonBridge {
@@ -54,6 +54,7 @@ describe("buildBridgeEnv", () => {
     expect(env.PATH).toBe(`C:\\py${delimiter}C:\\Windows`);
     expect(env.DEEPSEEK_API_KEY).toBe("k");
     expect(env.AGENT_DB_PATH).toBe(":memory:");
+    expect(env.AGENT_TRACE_DIR).toBe(join(dirname(":memory:"), "traces"));
     expect(env.PYTHONIOENCODING).toBe("utf-8");
   });
 
