@@ -34,6 +34,7 @@ RECONNECT_INITIAL = 1.0
 RECONNECT_MAX = 30.0
 HEALTH_INTERVAL = 30.0
 HEALTH_TIMEOUT = 10.0
+RESOURCE_LIST_TIMEOUT = 5.0
 
 
 class McpError(RuntimeError):
@@ -80,6 +81,7 @@ class McpManager:
         reconnect_max: float = RECONNECT_MAX,
         health_interval: float = HEALTH_INTERVAL,
         health_timeout: float = HEALTH_TIMEOUT,
+        resource_list_timeout: float = RESOURCE_LIST_TIMEOUT,
     ) -> None:
         self._on_status = on_status
         self._connect_timeout = connect_timeout
@@ -88,6 +90,7 @@ class McpManager:
         self._reconnect_max = reconnect_max
         self._health_interval = health_interval
         self._health_timeout = health_timeout
+        self._resource_list_timeout = resource_list_timeout
         self._lock = threading.Lock()
         self._reload_lock = threading.RLock()
         self._states: dict[str, _ServerState] = {}
@@ -240,11 +243,12 @@ class McpManager:
     ) -> list[McpToolInfo]:
         infos: list[McpToolInfo] = []
         with self._lock:
+            used = set(self._used_names)
             for raw in raw_resources:
                 uri = getattr(raw, "uri", "")
                 name = getattr(raw, "name", "") or str(uri)
                 namespaced = make_namespaced_name(
-                    server, f"res_{name}", self._used_names
+                    server, f"res_{name}", used
                 )
                 description = getattr(raw, "description", "") or ""
                 infos.append(
@@ -262,6 +266,7 @@ class McpManager:
                         uri=str(uri),
                     )
                 )
+            self._used_names = used
         return infos
 
     def _mark_call_failure(
@@ -355,6 +360,16 @@ class McpManager:
                 ) as (read, write, _):
                     await self._serve_session(state, config, read, write)
 
+    async def _list_resources(self, session) -> list:
+        try:
+            result = await asyncio.wait_for(
+                session.list_resources(),
+                timeout=min(self._connect_timeout, self._resource_list_timeout),
+            )
+            return list(result.resources)
+        except Exception:
+            return []
+
     async def _serve_session(
         self, state: _ServerState, config: McpServerConfig, read, write
     ) -> None:
@@ -370,18 +385,10 @@ class McpManager:
             tool_infos = self._build_tools(
                 state.name, list(listed.tools), config.trusted
             )
-            resource_infos: list[McpToolInfo] = []
-            try:
-                listed_resources = await asyncio.wait_for(
-                    session.list_resources(), timeout=self._connect_timeout
-                )
-                resource_infos = self._build_resources(
-                    state.name,
-                    list(listed_resources.resources),
-                    config.trusted,
-                )
-            except Exception:
-                resource_infos = []
+            raw_resources = await self._list_resources(session)
+            resource_infos = self._build_resources(
+                state.name, raw_resources, config.trusted
+            )
             infos = tool_infos + resource_infos
             with self._lock:
                 state.session = session

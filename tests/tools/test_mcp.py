@@ -3,6 +3,7 @@ import socket
 import subprocess
 import sys
 import time
+from types import SimpleNamespace
 from pathlib import Path
 
 import pytest
@@ -398,3 +399,28 @@ def test_http_timeout_uses_call_timeout_for_read():
     timeout = manager._http_timeout()
     assert timeout.connect == 3.0
     assert timeout.read == 45.0
+
+
+def test_list_resources_returns_empty_on_error():
+    manager = McpManager(lambda servers: None)
+
+    class BadSession:
+        async def list_resources(self):
+            raise RuntimeError("nope")
+
+    assert asyncio.run(manager._list_resources(BadSession())) == []
+
+
+def test_list_resources_times_out():
+    manager = McpManager(
+        lambda servers: None, resource_list_timeout=0.05, connect_timeout=5.0
+    )
+
+    class SlowSession:
+        async def list_resources(self):
+            await asyncio.sleep(1)
+            return SimpleNamespace(resources=[])
+
+    started = time.monotonic()
+    assert asyncio.run(manager._list_resources(SlowSession())) == []
+    assert time.monotonic() - started < 1.0
