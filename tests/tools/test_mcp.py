@@ -389,3 +389,12 @@ def test_resource_discovered_as_read_only_tool(tmp_path):
         assert manager.call("demo__res_greeting", {}) == "hello"
     finally:
         manager.stop()
+
+
+def test_http_timeout_uses_call_timeout_for_read():
+    manager = McpManager(
+        lambda servers: None, connect_timeout=3.0, call_timeout=45.0
+    )
+    timeout = manager._http_timeout()
+    assert timeout.connect == 3.0
+    assert timeout.read == 45.0

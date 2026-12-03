@@ -318,6 +318,14 @@ class McpManager:
             if failed:
                 delay = min(delay * 2, self._reconnect_max)
 
+    def _http_timeout(self) -> httpx.Timeout:
+        return httpx.Timeout(
+            connect=self._connect_timeout,
+            read=self._call_timeout,
+            write=self._connect_timeout,
+            pool=self._connect_timeout,
+        )
+
     async def _connect_once(self, state: _ServerState) -> None:
         if state.stop_requested.is_set():
             return
@@ -340,7 +348,7 @@ class McpManager:
         else:
             async with create_mcp_http_client(
                 headers=config.headers or None,
-                timeout=httpx.Timeout(self._connect_timeout),
+                timeout=self._http_timeout(),
             ) as http_client:
                 async with streamable_http_client(
                     config.url, http_client=http_client
