@@ -1,0 +1,38 @@
+from mini_agent.tools.mcp import McpToolInfo
+
+
+class FakeMcpManager:
+    def __init__(self):
+        self.reloads = []
+        self.calls = []
+
+    def reload(self, configs):
+        self.reloads.append(configs)
+
+    def wait_ready(self, timeout=20.0):
+        return None
+
+    def tools(self):
+        return [
+            McpToolInfo(
+                namespaced="demo__echo",
+                server="demo",
+                name="echo",
+                description="回显",
+                parameters={
+                    "type": "object",
+                    "properties": {"text": {"type": "string"}},
+                    "required": ["text"],
+                },
+            )
+        ]
+
+    def call(self, namespaced, arguments):
+        self.calls.append((namespaced, arguments))
+        return str(arguments.get("text", ""))
+
+    def status(self):
+        return []
+
+    def stop(self):
+        return None

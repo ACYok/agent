@@ -1,7 +1,7 @@
 import sys
 from pathlib import Path
 
-from bridge.mcp_manager import McpManager
+from mini_agent.tools.mcp import McpManager
 
 DEMO_SERVER = str(Path(__file__).resolve().parents[2] / "examples" / "mcp_demo_server.py")
 
@@ -12,7 +12,9 @@ def _config(command, args, enabled=True):
 
 def test_manager_discovers_and_calls_demo_server():
     events = []
-    manager = McpManager(events.append)
+    manager = McpManager(
+        lambda servers: events.append({"type": "mcp.servers", "servers": servers})
+    )
     manager.reload({"demo": _config(sys.executable, [DEMO_SERVER])})
     try:
         manager.wait_ready(timeout=30)
@@ -61,7 +63,7 @@ def test_disabled_server_not_started():
 def test_call_failure_marks_server_error(tmp_path):
     import pytest
 
-    from bridge.mcp_manager import McpError
+    from mini_agent.tools.mcp import McpError
 
     script = tmp_path / "crash_server.py"
     script.write_text(
@@ -100,3 +102,16 @@ def test_stop_is_bounded_with_silent_server():
     started = time.monotonic()
     manager.stop()
     assert time.monotonic() - started < 3.0
+
+
+def test_status_callback_receives_plain_server_list():
+    seen = []
+    manager = McpManager(seen.append)
+    manager.reload({"demo": _config(sys.executable, [DEMO_SERVER], enabled=False)})
+    try:
+        manager.wait_ready(timeout=5)
+        assert isinstance(seen[-1], list)
+        assert seen[-1][0]["name"] == "demo"
+        assert seen[-1][0]["status"] == "disabled"
+    finally:
+        manager.stop()

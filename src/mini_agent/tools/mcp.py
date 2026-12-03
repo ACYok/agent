@@ -49,8 +49,8 @@ class _ServerState:
 
 
 class McpManager:
-    def __init__(self, emit: Callable[[dict], None]) -> None:
-        self._emit = emit
+    def __init__(self, on_status: Callable[[list[dict]], None]) -> None:
+        self._on_status = on_status
         self._lock = threading.Lock()
         self._reload_lock = threading.RLock()
         self._states: dict[str, _ServerState] = {}
@@ -161,7 +161,7 @@ class McpManager:
 
     def _emit_status(self) -> None:
         try:
-            self._emit({"type": "mcp.servers", "servers": self.status()})
+            self._on_status(self.status())
         except Exception:
             pass
 

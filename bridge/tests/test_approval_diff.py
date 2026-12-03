@@ -2,6 +2,7 @@ import threading
 
 from bridge.sessions import SessionStore
 from bridge.service import BridgeService
+from fakes import FakeMcpManager
 from mini_agent.core.types import LLMResponse, ToolCall
 from mini_agent.llm.client import StreamDone
 
@@ -28,6 +29,7 @@ def _service(tmp_path, workspace, call):
         llm=ToolLLM(call),
         emit=events.append,
         system_prompt="系统提示",
+        mcp_manager=FakeMcpManager(),
     )
     session = service.store.create(str(workspace))
     return service, events, session

@@ -5,7 +5,7 @@ from dataclasses import asdict
 from typing import Callable
 
 from bridge.diffing import snippet_diff, unified_diff_text
-from bridge.mcp_manager import McpManager
+from mini_agent.tools.mcp import McpManager
 from bridge.sessions import Session, SessionStore
 from mini_agent.context.conversation import Conversation
 from mini_agent.core.agent import Agent
@@ -49,8 +49,8 @@ class BridgeService:
         llm,
         emit: Callable[[dict], None],
         system_prompt: str,
+        mcp_manager: McpManager,
         max_steps: int = 8,
-        mcp_manager: McpManager | None = None,
     ) -> None:
         self.store = store
         self.llm = llm
@@ -65,7 +65,7 @@ class BridgeService:
         self._approval_allowed: set[tuple[str, str]] = set()
         self._allowed_commands: set[tuple[str, str]] = set()
         self._pending_approvals: dict[str, _PendingApproval] = {}
-        self.mcp_manager = mcp_manager or McpManager(self.emit)
+        self.mcp_manager = mcp_manager
         self._mcp_configs: dict = {}
         self._mcp_reload_pending = False
 

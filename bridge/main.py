@@ -11,6 +11,7 @@ from bridge.sessions import SessionStore
 from mini_agent.config.settings import load_settings
 from mini_agent.llm.client import OpenAICompatClient
 from mini_agent.prompts.loader import load_prompt
+from mini_agent.tools.mcp import McpManager
 
 
 class JsonLineWriter:
@@ -45,11 +46,17 @@ def main() -> None:
         base_url=settings.base_url,
         model=settings.model,
     )
+    mcp_manager = McpManager(
+        on_status=lambda servers: writer.send(
+            {"type": "mcp.servers", "servers": servers}
+        )
+    )
     service = BridgeService(
         store=store,
         llm=llm,
         emit=writer.send,
         system_prompt=os.environ.get("AGENT_SYSTEM_PROMPT") or load_prompt("system"),
+        mcp_manager=mcp_manager,
         max_steps=settings.max_steps,
     )
     writer.send({"type": "ready"})
