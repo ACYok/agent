@@ -54,3 +54,19 @@ def test_parse_rejects_stdio_url():
 def test_parse_rejects_non_object():
     with pytest.raises(McpConfigError, match="对象"):
         parse_server_config("x", ["command"])
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        {"command": "python", "enabled": 1},
+        {"command": "python", "headers": {"A": "1"}},
+        {"command": "python", "transport": "grpc"},
+        {"command": "python", "url": 123},
+        {"command": "python", "args": "x"},
+        {"command": "python", "env": {1: "x"}},
+    ],
+)
+def test_parse_rejects_invalid_field_types(raw):
+    with pytest.raises(McpConfigError):
+        parse_server_config("x", raw)

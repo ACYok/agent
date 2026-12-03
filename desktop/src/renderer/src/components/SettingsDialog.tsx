@@ -252,7 +252,9 @@ export function SettingsDialog({
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium text-[var(--text)]">{name}</p>
                   <p className="truncate text-xs text-[var(--muted)]">
-                    {config.command} {config.args.join(" ")}
+                    {config.transport === "http"
+                      ? config.url ?? ""
+                      : `${config.command} ${config.args.join(" ")}`}
                   </p>
                 </div>
                 <span
@@ -263,13 +265,15 @@ export function SettingsDialog({
                 <span className="text-xs text-[var(--muted)]">
                   {config.enabled ? (status?.tools ?? 0) : 0} 个工具
                 </span>
-                <button
-                  type="button"
-                  onClick={() => beginEdit(name)}
-                  className="text-xs text-[var(--muted)]"
-                >
-                  编辑
-                </button>
+                {config.transport !== "http" && (
+                  <button
+                    type="button"
+                    onClick={() => beginEdit(name)}
+                    className="text-xs text-[var(--muted)]"
+                  >
+                    编辑
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => removeServer(name)}

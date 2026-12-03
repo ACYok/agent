@@ -86,3 +86,32 @@ describe("SettingsDialog MCP section", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 });
+
+describe("SettingsDialog http servers", () => {
+  it("keeps http fields and hides the edit form", () => {
+    const onSave = vi.fn();
+    const remote = {
+      transport: "http" as const,
+      command: "",
+      args: [],
+      env: {},
+      url: "https://example.com/mcp",
+      headers: { A: "1" },
+      enabled: true
+    };
+    render(
+      <SettingsDialog
+        open
+        settings={{ ...settings, mcpServers: { remote } }}
+        serverStatuses={[]}
+        onClose={vi.fn()}
+        onSave={onSave}
+        onReloadMcp={vi.fn()}
+      />
+    );
+    expect(screen.queryByText("编辑")).toBeNull();
+    fireEvent.click(screen.getByText("保存"));
+    const saved = onSave.mock.calls[0][0] as Settings;
+    expect(saved.mcpServers.remote).toEqual(remote);
+  });
+});
