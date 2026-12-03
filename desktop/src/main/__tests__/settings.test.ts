@@ -129,3 +129,19 @@ describe("normalizeMcpServers trusted", () => {
     });
   });
 });
+
+describe("normalizeMcpServers malformed trusted", () => {
+  it("fails closed for non-boolean trusted values", () => {
+    expect(
+      normalizeMcpServers({ demo: { command: "python", trusted: "false" } })
+    ).toEqual({
+      demo: {
+        command: "python",
+        args: [],
+        env: {},
+        enabled: true,
+        trusted: false
+      }
+    });
+  });
+});

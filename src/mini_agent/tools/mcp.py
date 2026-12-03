@@ -195,7 +195,7 @@ class McpManager:
             pass
 
     def _build_tools(
-        self, server: str, raw_tools: list, trusted: bool = True
+        self, server: str, raw_tools: list, trusted: bool
     ) -> list[McpToolInfo]:
         infos: list[McpToolInfo] = []
         with self._lock:

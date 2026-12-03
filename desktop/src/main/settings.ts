@@ -85,8 +85,8 @@ export function normalizeMcpServers(
     if (entry.transport === "stdio") {
       config.transport = "stdio";
     }
-    if (typeof entry.trusted === "boolean") {
-      config.trusted = entry.trusted;
+    if ("trusted" in entry) {
+      config.trusted = entry.trusted === true;
     }
     result[name] = config;
   }

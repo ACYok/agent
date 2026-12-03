@@ -282,3 +282,16 @@ def test_invalid_config_marks_error_without_blocking_others():
         assert {info.server for info in manager.tools()} == {"demo"}
     finally:
         manager.stop()
+
+
+def test_untrusted_config_propagates_to_tools():
+    manager = McpManager(lambda servers: None)
+    manager.reload(
+        {"demo": {**_config(sys.executable, [DEMO_SERVER]), "trusted": False}}
+    )
+    try:
+        manager.wait_ready(timeout=30)
+        infos = {info.namespaced: info for info in manager.tools()}
+        assert infos["demo__echo"].trusted is False
+    finally:
+        manager.stop()
