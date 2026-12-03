@@ -19,6 +19,8 @@ from mini_agent.tools.mcp_tools import (
 CONNECT_TIMEOUT = 15.0
 CALL_TIMEOUT = 60.0
 STOP_BUDGET = 2.0
+RECONNECT_INITIAL = 1.0
+RECONNECT_MAX = 30.0
 
 
 class McpError(RuntimeError):
@@ -43,7 +45,7 @@ class _ServerState:
     thread: threading.Thread | None = None
     loop: asyncio.AbstractEventLoop | None = None
     session: ClientSession | None = None
-    stop_event: asyncio.Event | None = None
+    wake: asyncio.Event | None = None
     tools: list[McpToolInfo] = field(default_factory=list)
     ready: threading.Event = field(default_factory=threading.Event)
     stop_requested: threading.Event = field(default_factory=threading.Event)
@@ -52,8 +54,20 @@ class _ServerState:
 
 
 class McpManager:
-    def __init__(self, on_status: Callable[[list[dict]], None]) -> None:
+    def __init__(
+        self,
+        on_status: Callable[[list[dict]], None],
+        *,
+        connect_timeout: float = CONNECT_TIMEOUT,
+        call_timeout: float = CALL_TIMEOUT,
+        reconnect_initial: float = RECONNECT_INITIAL,
+        reconnect_max: float = RECONNECT_MAX,
+    ) -> None:
         self._on_status = on_status
+        self._connect_timeout = connect_timeout
+        self._call_timeout = call_timeout
+        self._reconnect_initial = reconnect_initial
+        self._reconnect_max = reconnect_max
         self._lock = threading.Lock()
         self._reload_lock = threading.RLock()
         self._states: dict[str, _ServerState] = {}
@@ -130,11 +144,12 @@ class McpManager:
                     state.session.call_tool(info.name, arguments), state.loop
                 )
                 try:
-                    result = future.result(timeout=CALL_TIMEOUT)
+                    result = future.result(timeout=self._call_timeout)
                 except Exception as exc:
                     state.status = "error"
                     state.error = str(exc) or exc.__class__.__name__
                     self._emit_status()
+                    self._wake_loop(state)
                     raise McpError(f"MCP 调用失败: {exc}") from exc
                 return flatten_content(result.content)
         raise McpError(f"MCP 工具不存在: {namespaced}")
@@ -147,17 +162,7 @@ class McpManager:
             deadline = time.monotonic() + STOP_BUDGET
             for state in states:
                 state.stop_requested.set()
-                loop = state.loop
-                stop_event = state.stop_event
-                if (
-                    loop is not None
-                    and stop_event is not None
-                    and not loop.is_closed()
-                ):
-                    try:
-                        loop.call_soon_threadsafe(stop_event.set)
-                    except RuntimeError:
-                        pass
+                self._wake_loop(state)
                 if state.thread is not None and state.thread.is_alive():
                     remaining = max(0.05, deadline - time.monotonic())
                     state.thread.join(timeout=remaining)
@@ -191,29 +196,54 @@ class McpManager:
                 )
         return infos
 
+    def _wake_loop(self, state: _ServerState) -> None:
+        loop = state.loop
+        if loop is not None and not loop.is_closed():
+            try:
+                loop.call_soon_threadsafe(self._wake, state)
+            except RuntimeError:
+                pass
+
     def _run_server(self, state: _ServerState) -> None:
         loop = asyncio.new_event_loop()
         state.loop = loop
         try:
-            loop.run_until_complete(self._serve(state))
+            loop.run_until_complete(self._serve_forever(state))
         except (Exception, asyncio.CancelledError) as exc:
-            if state.stop_requested.is_set():
-                return
-            if state.status != "ready":
-                state.status = "error"
-                state.error = str(exc) or exc.__class__.__name__
-                state.ready.set()
-                self._emit_status()
+            if not state.stop_requested.is_set():
+                self._mark_disconnected(state, exc)
         finally:
             try:
                 loop.close()
             except Exception:
                 pass
 
-    async def _serve(self, state: _ServerState) -> None:
-        state.stop_event = asyncio.Event()
+    async def _serve_forever(self, state: _ServerState) -> None:
+        delay = self._reconnect_initial
+        while not state.stop_requested.is_set():
+            failed = False
+            try:
+                await self._connect_once(state)
+            except (Exception, asyncio.CancelledError) as exc:
+                if state.stop_requested.is_set():
+                    return
+                failed = True
+                self._mark_disconnected(state, exc)
+            else:
+                if state.stop_requested.is_set():
+                    return
+                delay = self._reconnect_initial
+                self._mark_disconnected(state, "连接已断开，正在重连")
+            await self._sleep_or_stop(state, delay)
+            if failed:
+                delay = min(delay * 2, self._reconnect_max)
+
+    async def _connect_once(self, state: _ServerState) -> None:
         if state.stop_requested.is_set():
             return
+        wake = asyncio.Event()
+        with self._lock:
+            state.wake = wake
         env = filtered_env(os.environ, state.config.get("env") or {})
         params = StdioServerParameters(
             command=str(state.config.get("command", "")),
@@ -223,15 +253,44 @@ class McpManager:
         )
         async with stdio_client(params) as (read, write):
             async with ClientSession(read, write) as session:
-                await asyncio.wait_for(session.initialize(), timeout=CONNECT_TIMEOUT)
+                await asyncio.wait_for(
+                    session.initialize(), timeout=self._connect_timeout
+                )
                 listed = await asyncio.wait_for(
-                    session.list_tools(), timeout=CONNECT_TIMEOUT
+                    session.list_tools(), timeout=self._connect_timeout
                 )
                 if state.stop_requested.is_set():
                     return
-                state.session = session
-                state.tools = self._build_tools(state.name, list(listed.tools))
-                state.status = "ready"
-                state.ready.set()
+                infos = self._build_tools(state.name, list(listed.tools))
+                with self._lock:
+                    state.session = session
+                    state.tools = infos
+                    state.status = "ready"
+                    state.error = None
+                    state.ready.set()
                 self._emit_status()
-                await state.stop_event.wait()
+                await wake.wait()
+
+    def _mark_disconnected(self, state: _ServerState, reason) -> None:
+        message = str(reason) or reason.__class__.__name__
+        with self._lock:
+            for info in state.tools:
+                self._used_names.discard(info.namespaced)
+            state.tools = []
+            state.session = None
+            state.status = "error"
+            state.error = message
+            state.ready.set()
+        self._emit_status()
+
+    async def _sleep_or_stop(self, state: _ServerState, delay: float) -> None:
+        end = time.monotonic() + delay
+        while not state.stop_requested.is_set():
+            remaining = end - time.monotonic()
+            if remaining <= 0:
+                return
+            await asyncio.sleep(min(remaining, 0.2))
+
+    def _wake(self, state: _ServerState) -> None:
+        if state.wake is not None:
+            state.wake.set()

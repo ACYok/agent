@@ -1,13 +1,40 @@
 import sys
+import time
 from pathlib import Path
 
-from mini_agent.tools.mcp import McpManager
+import pytest
+
+from mini_agent.tools.mcp import McpError, McpManager
 
 DEMO_SERVER = str(Path(__file__).resolve().parents[2] / "examples" / "mcp_demo_server.py")
 
 
 def _config(command, args, enabled=True):
     return {"command": command, "args": args, "env": {}, "enabled": enabled}
+
+
+def _wait_until(predicate, timeout=5.0):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if predicate():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def _flaky_server(tmp_path):
+    script = tmp_path / "flaky_server.py"
+    script.write_text(
+        "import runpy, sys\n"
+        "from pathlib import Path\n"
+        "marker = Path(sys.argv[1])\n"
+        "if not marker.exists():\n"
+        "    marker.write_text('1')\n"
+        "    sys.exit(1)\n"
+        "runpy.run_path(sys.argv[2], run_name='__main__')\n",
+        encoding="utf-8",
+    )
+    return script
 
 
 def test_manager_discovers_and_calls_demo_server():
@@ -61,10 +88,7 @@ def test_disabled_server_not_started():
 
 
 def test_call_failure_marks_server_error(tmp_path):
-    import pytest
-
-    from mini_agent.tools.mcp import McpError
-
+    statuses = []
     script = tmp_path / "crash_server.py"
     script.write_text(
         "from mcp.server.fastmcp import FastMCP\n"
@@ -76,7 +100,11 @@ def test_call_failure_marks_server_error(tmp_path):
         "mcp.run()\n",
         encoding="utf-8",
     )
-    manager = McpManager(lambda event: None)
+    manager = McpManager(
+        lambda servers: statuses.append(servers),
+        reconnect_initial=0.05,
+        reconnect_max=0.2,
+    )
     manager.reload(
         {"crash": _config(sys.executable, [str(script)])}
     )
@@ -84,9 +112,11 @@ def test_call_failure_marks_server_error(tmp_path):
         manager.wait_ready(timeout=30)
         with pytest.raises(McpError):
             manager.call("crash__die", {})
-        status = manager.status()[0]
-        assert status["status"] == "error"
-        assert status["error"]
+        assert any(
+            entry["status"] == "error"
+            for snapshot in statuses
+            for entry in snapshot
+        )
     finally:
         manager.stop()
 
@@ -113,5 +143,58 @@ def test_status_callback_receives_plain_server_list():
         assert isinstance(seen[-1], list)
         assert seen[-1][0]["name"] == "demo"
         assert seen[-1][0]["status"] == "disabled"
+    finally:
+        manager.stop()
+
+
+def test_reconnects_after_initial_start_failure(tmp_path):
+    marker = tmp_path / "started"
+    script = _flaky_server(tmp_path)
+    manager = McpManager(
+        lambda servers: None,
+        reconnect_initial=0.05,
+        reconnect_max=0.2,
+    )
+    manager.reload(
+        {"flaky": _config(sys.executable, [str(script), str(marker), DEMO_SERVER])}
+    )
+    try:
+        assert _wait_until(
+            lambda: manager.status()
+            and manager.status()[0]["status"] == "ready"
+            and {i.namespaced for i in manager.tools()}
+            == {"flaky__echo", "flaky__add"}
+        )
+        assert marker.exists()
+    finally:
+        manager.stop()
+
+
+def test_call_failure_recovers_and_keeps_names(tmp_path):
+    script = tmp_path / "crash_server.py"
+    script.write_text(
+        "from mcp.server.fastmcp import FastMCP\n"
+        "import os\n"
+        "mcp = FastMCP('crash')\n"
+        "@mcp.tool()\n"
+        "def die() -> str:\n"
+        "    os._exit(1)\n"
+        "mcp.run()\n",
+        encoding="utf-8",
+    )
+    manager = McpManager(
+        lambda servers: None,
+        reconnect_initial=0.05,
+        reconnect_max=0.2,
+    )
+    manager.reload({"crash": _config(sys.executable, [str(script)])})
+    try:
+        manager.wait_ready(timeout=30)
+        with pytest.raises(McpError):
+            manager.call("crash__die", {})
+        assert _wait_until(
+            lambda: manager.status()[0]["status"] == "ready"
+            and {i.namespaced for i in manager.tools()} == {"crash__die"}
+        )
     finally:
         manager.stop()
