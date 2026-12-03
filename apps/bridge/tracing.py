@@ -3,6 +3,7 @@ import sys
 import threading
 import time
 import uuid
+from datetime import datetime
 from pathlib import Path
 
 from mini_agent.core.trace import TraceEvent
@@ -29,3 +30,55 @@ class JsonlTracer:
                     handle.write(line + "\n")
         except Exception as exc:
             print(f"[trace] 写入失败: {exc}", file=sys.stderr)
+
+
+def list_traces(directory: str | None, session_id: str) -> list[dict]:
+    if not directory:
+        return []
+    root = Path(directory)
+    if not root.is_dir():
+        return []
+    files = [
+        path
+        for path in root.glob(f"{session_id}-*.jsonl")
+        if path.is_file()
+    ]
+    files.sort(key=lambda path: path.stat().st_mtime, reverse=True)
+    result = []
+    for path in files:
+        stat = path.stat()
+        result.append(
+            {
+                "name": path.name,
+                "size": stat.st_size,
+                "modified_at": datetime.fromtimestamp(
+                    stat.st_mtime
+                ).isoformat(timespec="seconds"),
+            }
+        )
+    return result
+
+
+def load_trace(
+    directory: str | None, session_id: str, name: str
+) -> list[dict]:
+    if not directory:
+        raise FileNotFoundError("轨迹未启用")
+    if (
+        Path(name).name != name
+        or not name.startswith(f"{session_id}-")
+        or not name.endswith(".jsonl")
+    ):
+        raise ValueError("非法的轨迹文件名")
+    path = Path(directory) / name
+    if not path.is_file():
+        raise FileNotFoundError(name)
+    events = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        try:
+            events.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    return events

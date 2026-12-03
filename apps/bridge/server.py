@@ -5,6 +5,7 @@ from typing import Callable
 
 from apps.bridge.approvals import ApprovalGate
 from apps.bridge.sessions import Session, SessionStore
+from apps.bridge.tracing import list_traces, load_trace
 from apps.bridge.turn import TurnDeps, run_turn
 from mini_agent.core.types import Message
 from mini_agent.llm.client import LLMClient
@@ -140,6 +141,37 @@ class BridgeServer:
                 if configs != self._mcp_configs:
                     self._mcp_configs = configs
                     self._schedule_mcp_reload()
+        elif kind == "trace.list":
+            session_id = str(request.get("session_id", ""))
+            self.emit(
+                {
+                    "type": "trace.list.result",
+                    "session_id": session_id,
+                    "traces": list_traces(self.trace_dir, session_id),
+                }
+            )
+        elif kind == "trace.load":
+            session_id = str(request.get("session_id", ""))
+            name = str(request.get("name", ""))
+            try:
+                events = load_trace(self.trace_dir, session_id, name)
+            except (OSError, ValueError) as exc:
+                self.emit(
+                    {
+                        "type": "error",
+                        "id": request.get("id"),
+                        "message": f"读取轨迹失败: {exc}",
+                    }
+                )
+            else:
+                self.emit(
+                    {
+                        "type": "trace.load.result",
+                        "session_id": session_id,
+                        "name": name,
+                        "events": events,
+                    }
+                )
         else:
             self.emit(
                 {
