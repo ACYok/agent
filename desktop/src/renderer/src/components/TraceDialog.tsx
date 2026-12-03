@@ -19,7 +19,8 @@ function formatClock(value: string | number): string {
 }
 
 function summarize(event: TraceEventRecord): string {
-  const data = event.data;
+  const data =
+    event.data && typeof event.data === "object" ? event.data : {};
   switch (event.type) {
     case "turn_start":
       return `输入：${String(data.input ?? "")}`;

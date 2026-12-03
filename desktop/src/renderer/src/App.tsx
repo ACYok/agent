@@ -73,6 +73,10 @@ export default function App() {
     }
   }, [activeSessionId]);
 
+  useEffect(() => {
+    setTraceOpen(false);
+  }, [activeSessionId]);
+
   const startNewChat = async (pendingText?: string): Promise<void> => {
     const api = (window as unknown as { api?: DesktopApi }).api;
     const workspace = await api?.pickWorkspace();

@@ -42,6 +42,7 @@ interface AgentState {
   traceEvents: TraceEventRecord[];
   traceName: string | null;
   traceLoading: boolean;
+  traceSessionId: string | null;
   applyEvent: (event: AgentEvent) => void;
   sendTurn: (text: string) => void;
   cancelTurn: () => void;
@@ -104,6 +105,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   traceEvents: [],
   traceName: null,
   traceLoading: false,
+  traceSessionId: null,
 
   applyEvent: (event) => {
     const state = get();
@@ -294,6 +296,9 @@ export const useAgentStore = create<AgentState>((set, get) => ({
         set({ mcpServers: event.servers });
         break;
       case "trace.list.result": {
+        if (event.session_id !== state.traceSessionId) {
+          break;
+        }
         const files = event.traces;
         set({ traceFiles: files, traceLoading: false });
         const first = files[0];
@@ -311,6 +316,12 @@ export const useAgentStore = create<AgentState>((set, get) => ({
         break;
       }
       case "trace.load.result":
+        if (
+          event.session_id !== state.traceSessionId ||
+          event.name !== state.traceName
+        ) {
+          break;
+        }
         set({
           traceName: event.name,
           traceEvents: event.events,
@@ -402,6 +413,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       traceFiles: [],
       traceEvents: [],
       traceName: null,
+      traceSessionId: sessionId,
       traceLoading: true
     });
     send({ id: newId(), type: "trace.list", session_id: sessionId });

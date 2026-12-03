@@ -166,3 +166,13 @@ def test_trace_requests_return_results(tmp_path):
     )
     result = [e for e in events if e["type"] == "trace.load.result"][0]
     assert result["events"][0]["type"] == "turn_start"
+
+
+def test_list_traces_rejects_glob_and_path_session_ids(tmp_path):
+    import pytest
+
+    _write_trace(tmp_path / "s1-1-a.jsonl", [{"ts": 1, "type": "x", "data": {}}])
+    assert list_traces(str(tmp_path), "*") == []
+    assert list_traces(str(tmp_path), "../x") == []
+    with pytest.raises(ValueError):
+        load_trace(str(tmp_path), "*", "s1-1-a.jsonl")

@@ -17,6 +17,7 @@ function reset() {
     traceEvents: [],
     traceName: null,
     traceLoading: false,
+    traceSessionId: null,
   });
 }
 
@@ -214,6 +215,7 @@ describe("agentStore traces", () => {
   beforeEach(reset);
 
   it("stores trace list and events", () => {
+    useAgentStore.setState({ traceSessionId: "s1" });
     useAgentStore.getState().applyEvent({
       type: "trace.list.result",
       session_id: "s1",
@@ -230,5 +232,32 @@ describe("agentStore traces", () => {
       events: [{ ts: 1, type: "turn_start", data: {} }]
     } as never);
     expect(useAgentStore.getState().traceEvents).toHaveLength(1);
+  });
+});
+
+describe("agentStore trace session guard", () => {
+  beforeEach(reset);
+
+  it("ignores trace results for another session", () => {
+    useAgentStore.setState({
+      traceSessionId: "s2",
+      traceName: "s1-1-a.jsonl"
+    });
+    useAgentStore.getState().applyEvent({
+      type: "trace.list.result",
+      session_id: "s1",
+      traces: [
+        { name: "s1-1-a.jsonl", size: 1, modified_at: "x" }
+      ]
+    } as never);
+    expect(useAgentStore.getState().traceFiles).toHaveLength(0);
+
+    useAgentStore.getState().applyEvent({
+      type: "trace.load.result",
+      session_id: "s1",
+      name: "s1-1-a.jsonl",
+      events: [{ ts: 1, type: "turn_start", data: {} }]
+    } as never);
+    expect(useAgentStore.getState().traceEvents).toHaveLength(0);
   });
 });

@@ -52,3 +52,22 @@ describe("TraceDialog", () => {
     expect(screen.getByText("还没有轨迹")).toBeTruthy();
   });
 });
+
+describe("TraceDialog malformed events", () => {
+  it("renders events with missing data safely", () => {
+    render(
+      <TraceDialog
+        open
+        sessionId="s1"
+        traces={traces}
+        events={[{ ts: 1, type: "turn_start" } as never]}
+        selectedName="s1-1-a.jsonl"
+        loading={false}
+        onClose={vi.fn()}
+        onRefresh={vi.fn()}
+        onSelect={vi.fn()}
+      />
+    );
+    expect(screen.getByText(/turn_start/)).toBeTruthy();
+  });
+});

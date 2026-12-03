@@ -32,8 +32,14 @@ class JsonlTracer:
             print(f"[trace] 写入失败: {exc}", file=sys.stderr)
 
 
+def _valid_session_id(session_id: str) -> bool:
+    if not session_id or Path(session_id).name != session_id:
+        return False
+    return not any(char in session_id for char in "*?[]:\\/")
+
+
 def list_traces(directory: str | None, session_id: str) -> list[dict]:
-    if not directory:
+    if not directory or not _valid_session_id(session_id):
         return []
     root = Path(directory)
     if not root.is_dir():
@@ -64,6 +70,8 @@ def load_trace(
 ) -> list[dict]:
     if not directory:
         raise FileNotFoundError("轨迹未启用")
+    if not _valid_session_id(session_id):
+        raise ValueError("非法的会话 ID")
     if (
         Path(name).name != name
         or not name.startswith(f"{session_id}-")
