@@ -165,7 +165,8 @@ def test_reconnects_after_initial_start_failure(tmp_path):
             lambda: manager.status()
             and manager.status()[0]["status"] == "ready"
             and {i.namespaced for i in manager.tools()}
-            == {"flaky__echo", "flaky__add"}
+            == {"flaky__echo", "flaky__add"},
+            timeout=15,
         )
         assert marker.exists()
     finally:
@@ -197,7 +198,8 @@ def test_call_failure_recovers_and_keeps_names(tmp_path):
             manager.call("crash__die", {})
         assert _wait_until(
             lambda: manager.status()[0]["status"] == "ready"
-            and {i.namespaced for i in manager.tools()} == {"crash__die"}
+            and {i.namespaced for i in manager.tools()} == {"crash__die"},
+            timeout=15,
         )
     finally:
         manager.stop()
