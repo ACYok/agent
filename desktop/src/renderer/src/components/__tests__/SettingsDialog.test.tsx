@@ -88,17 +88,19 @@ describe("SettingsDialog MCP section", () => {
 });
 
 describe("SettingsDialog http servers", () => {
-  it("keeps http fields and hides the edit form", () => {
+  const remote = {
+    transport: "http" as const,
+    command: "",
+    args: [],
+    env: {},
+    url: "https://example.com/mcp",
+    headers: { A: "1" },
+    enabled: true,
+    trusted: false
+  };
+
+  it("edits http servers without losing fields", () => {
     const onSave = vi.fn();
-    const remote = {
-      transport: "http" as const,
-      command: "",
-      args: [],
-      env: {},
-      url: "https://example.com/mcp",
-      headers: { A: "1" },
-      enabled: true
-    };
     render(
       <SettingsDialog
         open
@@ -109,10 +111,37 @@ describe("SettingsDialog http servers", () => {
         onReloadMcp={vi.fn()}
       />
     );
-    expect(screen.queryByText("编辑")).toBeNull();
+    fireEvent.click(screen.getByText("编辑"));
+    fireEvent.change(screen.getByLabelText("URL"), {
+      target: { value: "https://example.com/mcp2" }
+    });
+    fireEvent.click(screen.getByText("保存服务器"));
     fireEvent.click(screen.getByText("保存"));
     const saved = onSave.mock.calls[0][0] as Settings;
-    expect(saved.mcpServers.remote).toEqual(remote);
+    expect(saved.mcpServers.remote).toEqual({
+      ...remote,
+      url: "https://example.com/mcp2"
+    });
+  });
+
+  it("creates http servers untrusted by default", () => {
+    const { onSave } = renderDialog();
+    fireEvent.click(screen.getByText("添加服务器"));
+    fireEvent.change(screen.getByPlaceholderText("名称"), {
+      target: { value: "remote" }
+    });
+    fireEvent.change(screen.getByLabelText("传输方式"), {
+      target: { value: "http" }
+    });
+    fireEvent.change(screen.getByLabelText("URL"), {
+      target: { value: "https://example.com/mcp" }
+    });
+    fireEvent.click(screen.getByText("保存服务器"));
+    fireEvent.click(screen.getByText("保存"));
+    const saved = onSave.mock.calls[0][0] as Settings;
+    expect(saved.mcpServers.remote.transport).toBe("http");
+    expect(saved.mcpServers.remote.url).toBe("https://example.com/mcp");
+    expect(saved.mcpServers.remote.trusted).toBe(false);
   });
 });
 

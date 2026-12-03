@@ -71,6 +71,9 @@ export function SettingsDialog({
   const [argsText, setArgsText] = useState("");
   const [envText, setEnvText] = useState("");
   const [trusted, setTrusted] = useState(true);
+  const [transport, setTransport] = useState<"stdio" | "http">("stdio");
+  const [url, setUrl] = useState("");
+  const [headersText, setHeadersText] = useState("");
 
   useEffect(() => {
     if (open) {
@@ -97,6 +100,9 @@ export function SettingsDialog({
     setArgsText("");
     setEnvText("");
     setTrusted(true);
+    setTransport("stdio");
+    setUrl("");
+    setHeadersText("");
   };
 
   const beginEdit = (name: string): void => {
@@ -112,23 +118,48 @@ export function SettingsDialog({
         .join("\n")
     );
     setTrusted(config.trusted !== false);
+    setTransport(config.transport ?? "stdio");
+    setUrl(config.url ?? "");
+    setHeadersText(
+      Object.entries(config.headers ?? {})
+        .map(([key, value]) => `${key}=${value}`)
+        .join("\n")
+    );
   };
 
   const saveServer = (): void => {
     const name = editName.trim();
-    if (!name || !command.trim()) {
+    if (!name) {
+      return;
+    }
+    if (transport === "stdio" && !command.trim()) {
+      return;
+    }
+    if (transport === "http" && !url.trim()) {
       return;
     }
     setMcpServers((previous) => {
       const next = { ...previous };
       const existing = next[editOriginal ?? name];
-      next[name] = {
-        command: command.trim(),
-        args: parseLines(argsText),
-        env: parseEnv(envText),
-        enabled: existing?.enabled ?? true,
-        trusted
-      };
+      next[name] =
+        transport === "http"
+          ? {
+              transport: "http",
+              command: "",
+              args: [],
+              env: {},
+              url: url.trim(),
+              headers: parseEnv(headersText),
+              enabled: existing?.enabled ?? true,
+              trusted
+            }
+          : {
+              command: command.trim(),
+              args: parseLines(argsText),
+              env: parseEnv(envText),
+              enabled: existing?.enabled ?? true,
+              trusted
+            };
       if (editOriginal && editOriginal !== name) {
         delete next[editOriginal];
       }
@@ -269,15 +300,13 @@ export function SettingsDialog({
                 <span className="text-xs text-[var(--muted)]">
                   {config.enabled ? (status?.tools ?? 0) : 0} 个工具
                 </span>
-                {config.transport !== "http" && (
-                  <button
-                    type="button"
-                    onClick={() => beginEdit(name)}
-                    className="text-xs text-[var(--muted)]"
-                  >
-                    编辑
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => beginEdit(name)}
+                  className="text-xs text-[var(--muted)]"
+                >
+                  编辑
+                </button>
                 <button
                   type="button"
                   onClick={() => removeServer(name)}
@@ -297,26 +326,63 @@ export function SettingsDialog({
                 onChange={(event) => setEditName(event.target.value)}
                 className="w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]"
               />
-              <input
-                placeholder="命令"
-                value={command}
-                onChange={(event) => setCommand(event.target.value)}
+              <select
+                aria-label="传输方式"
+                value={transport}
+                onChange={(event) => {
+                  const next = event.target.value as "stdio" | "http";
+                  setTransport(next);
+                  if (!editOriginal) {
+                    setTrusted(next === "stdio");
+                  }
+                }}
                 className="w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]"
-              />
-              <textarea
-                placeholder="参数（每行一个）"
-                value={argsText}
-                onChange={(event) => setArgsText(event.target.value)}
-                rows={2}
-                className="w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]"
-              />
-              <textarea
-                placeholder="环境变量（每行 KEY=VALUE）"
-                value={envText}
-                onChange={(event) => setEnvText(event.target.value)}
-                rows={2}
-                className="w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]"
-              />
+              >
+                <option value="stdio">stdio（本地命令）</option>
+                <option value="http">HTTP（远程 URL）</option>
+              </select>
+              {transport === "http" ? (
+                <>
+                  <input
+                    aria-label="URL"
+                    placeholder="URL（例如 https://host/mcp）"
+                    value={url}
+                    onChange={(event) => setUrl(event.target.value)}
+                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]"
+                  />
+                  <textarea
+                    aria-label="请求头"
+                    placeholder="请求头（每行 KEY=VALUE）"
+                    value={headersText}
+                    onChange={(event) => setHeadersText(event.target.value)}
+                    rows={2}
+                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]"
+                  />
+                </>
+              ) : (
+                <>
+                  <input
+                    placeholder="命令"
+                    value={command}
+                    onChange={(event) => setCommand(event.target.value)}
+                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]"
+                  />
+                  <textarea
+                    placeholder="参数（每行一个）"
+                    value={argsText}
+                    onChange={(event) => setArgsText(event.target.value)}
+                    rows={2}
+                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]"
+                  />
+                  <textarea
+                    placeholder="环境变量（每行 KEY=VALUE）"
+                    value={envText}
+                    onChange={(event) => setEnvText(event.target.value)}
+                    rows={2}
+                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]"
+                  />
+                </>
+              )}
               <label className="flex items-center gap-2 text-sm text-[var(--muted)]">
                 <input
                   type="checkbox"
