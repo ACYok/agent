@@ -6,10 +6,15 @@ export interface SessionMeta {
   updated_at: string;
 }
 
+export type McpTransport = "stdio" | "http";
+
 export interface McpServerConfig {
+  transport?: McpTransport;
   command: string;
   args: string[];
   env: Record<string, string>;
+  url?: string;
+  headers?: Record<string, string>;
   enabled: boolean;
 }
 

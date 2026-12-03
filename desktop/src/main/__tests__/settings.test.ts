@@ -87,3 +87,28 @@ describe("mergeSettings", () => {
     expect(mergeSettings({ ...base, theme: "dark" }, saved).theme).toBe("dark");
   });
 });
+
+describe("normalizeMcpServers http", () => {
+  it("normalizes http mcp servers and keeps reserved fields", () => {
+    expect(
+      normalizeMcpServers({
+        remote: {
+          transport: "http",
+          url: "https://example.com/mcp",
+          headers: { A: "1", B: 2 },
+          enabled: true
+        }
+      })
+    ).toEqual({
+      remote: {
+        transport: "http",
+        command: "",
+        args: [],
+        env: {},
+        url: "https://example.com/mcp",
+        headers: { A: "1" },
+        enabled: true
+      }
+    });
+  });
+});

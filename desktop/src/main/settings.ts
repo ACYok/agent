@@ -26,6 +26,18 @@ export function normalizeTheme(value: unknown): Theme {
     : "system";
 }
 
+function stringMap(value: unknown): Record<string, string> {
+  const result: Record<string, string> = {};
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+      if (typeof val === "string") {
+        result[key] = val;
+      }
+    }
+  }
+  return result;
+}
+
 export function normalizeMcpServers(
   value: unknown
 ): Record<string, McpServerConfig> {
@@ -38,28 +50,41 @@ export function normalizeMcpServers(
       continue;
     }
     const entry = raw as Record<string, unknown>;
-    if (typeof entry.command !== "string" || !entry.command) {
-      continue;
-    }
+    const transport = entry.transport === "http" ? "http" : "stdio";
     const args = Array.isArray(entry.args)
       ? entry.args.filter(
           (arg): arg is string => typeof arg === "string" && arg.length > 0
         )
       : [];
-    const env: Record<string, string> = {};
-    if (entry.env && typeof entry.env === "object" && !Array.isArray(entry.env)) {
-      for (const [key, val] of Object.entries(entry.env as Record<string, unknown>)) {
-        if (typeof val === "string") {
-          env[key] = val;
-        }
+    const enabled = entry.enabled !== false;
+    if (transport === "http") {
+      if (typeof entry.url !== "string" || !entry.url) {
+        continue;
       }
+      result[name] = {
+        transport: "http",
+        command: "",
+        args: [],
+        env: {},
+        url: entry.url,
+        headers: stringMap(entry.headers),
+        enabled
+      };
+      continue;
     }
-    result[name] = {
+    if (typeof entry.command !== "string" || !entry.command) {
+      continue;
+    }
+    const config: McpServerConfig = {
       command: entry.command,
       args,
-      env,
-      enabled: entry.enabled !== false
+      env: stringMap(entry.env),
+      enabled
     };
+    if (entry.transport === "stdio") {
+      config.transport = "stdio";
+    }
+    result[name] = config;
   }
   return result;
 }
