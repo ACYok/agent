@@ -9,10 +9,11 @@ from mini_agent.context.conversation import Conversation
 from mini_agent.core.agent import Agent
 from mini_agent.core.types import Message
 from mini_agent.llm.client import LLMClient
-from mini_agent.tools.builtin import create_builtin_registry
+from mini_agent.tools.builtin import create_builtin_tools
 from mini_agent.tools.mcp import McpManager
-from mini_agent.tools.registry import Tool
+from mini_agent.tools.registry import ToolRegistry
 from mini_agent.tools.shell import create_shell_tools
+from mini_agent.tools.source import McpToolSource, ToolListSource
 from mini_agent.tools.workspace import create_workspace_tools
 
 
@@ -58,24 +59,14 @@ def run_turn(
         conversation = Conversation()
         conversation.messages = list(history)
         deps.store.append(session_id, Message(role="user", content=text))
-        registry = create_builtin_registry()
-        for tool in create_workspace_tools(workspace) + create_shell_tools(
-            workspace
-        ):
-            registry.register(tool)
-        for info in deps.mcp_manager.tools():
-            registry.register(
-                Tool(
-                    name=info.namespaced,
-                    description=info.description,
-                    parameters=info.parameters,
-                    func=(
-                        lambda namespaced: lambda **kwargs: deps.mcp_manager.call(
-                            namespaced, kwargs
-                        )
-                    )(info.namespaced),
-                )
-            )
+        registry = ToolRegistry.from_sources(
+            ToolListSource(create_builtin_tools),
+            ToolListSource(
+                lambda: create_workspace_tools(workspace)
+                + create_shell_tools(workspace)
+            ),
+            McpToolSource(deps.mcp_manager),
+        )
         agent = Agent(
             llm=deps.llm,
             tools=registry,

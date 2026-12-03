@@ -8,7 +8,9 @@ try:
     from mini_agent.core.agent import Agent
     from mini_agent.llm.client import OpenAICompatClient
     from mini_agent.prompts.loader import load_prompt
-    from mini_agent.tools.builtin import create_builtin_registry
+    from mini_agent.tools.builtin import create_builtin_tools
+    from mini_agent.tools.registry import ToolRegistry
+    from mini_agent.tools.source import ToolListSource
 except ModuleNotFoundError as exc:
     fail_missing_dependency(exc)
 
@@ -23,7 +25,7 @@ def main() -> None:
     )
     agent = Agent(
         llm=client,
-        tools=create_builtin_registry(),
+        tools=ToolRegistry.from_sources(ToolListSource(create_builtin_tools)),
         system_prompt=load_prompt("system"),
         max_steps=settings.max_steps,
         on_event=print,
