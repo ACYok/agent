@@ -3,15 +3,20 @@ import sys
 import threading
 from typing import Iterable, Iterator, TextIO
 
-from dotenv import load_dotenv
+from apps._bootstrap import fail_missing_dependency
 
-from apps.bridge.protocol import decode_line, encode_line
-from apps.bridge.server import BridgeServer
-from apps.bridge.sessions import SessionStore
-from mini_agent.config.settings import load_settings
-from mini_agent.llm.client import OpenAICompatClient
-from mini_agent.prompts.loader import load_prompt
-from mini_agent.tools.mcp import McpManager
+try:
+    from dotenv import load_dotenv
+
+    from apps.bridge.protocol import decode_line, encode_line
+    from apps.bridge.server import BridgeServer
+    from apps.bridge.sessions import SessionStore
+    from mini_agent.config.settings import load_settings
+    from mini_agent.llm.client import OpenAICompatClient
+    from mini_agent.prompts.loader import load_prompt
+    from mini_agent.tools.mcp import McpManager
+except ModuleNotFoundError as exc:
+    fail_missing_dependency(exc)
 
 
 class JsonLineWriter:

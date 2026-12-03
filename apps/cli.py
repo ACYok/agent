@@ -1,11 +1,16 @@
-from dotenv import load_dotenv
+from apps._bootstrap import fail_missing_dependency
 
-from mini_agent.config.settings import load_settings
-from mini_agent.context.conversation import Conversation
-from mini_agent.core.agent import Agent
-from mini_agent.llm.client import OpenAICompatClient
-from mini_agent.prompts.loader import load_prompt
-from mini_agent.tools.builtin import create_builtin_registry
+try:
+    from dotenv import load_dotenv
+
+    from mini_agent.config.settings import load_settings
+    from mini_agent.context.conversation import Conversation
+    from mini_agent.core.agent import Agent
+    from mini_agent.llm.client import OpenAICompatClient
+    from mini_agent.prompts.loader import load_prompt
+    from mini_agent.tools.builtin import create_builtin_registry
+except ModuleNotFoundError as exc:
+    fail_missing_dependency(exc)
 
 
 def main() -> None:
