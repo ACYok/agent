@@ -21,6 +21,8 @@ CALL_TIMEOUT = 60.0
 STOP_BUDGET = 2.0
 RECONNECT_INITIAL = 1.0
 RECONNECT_MAX = 30.0
+HEALTH_INTERVAL = 30.0
+HEALTH_TIMEOUT = 10.0
 
 
 class McpError(RuntimeError):
@@ -62,12 +64,16 @@ class McpManager:
         call_timeout: float = CALL_TIMEOUT,
         reconnect_initial: float = RECONNECT_INITIAL,
         reconnect_max: float = RECONNECT_MAX,
+        health_interval: float = HEALTH_INTERVAL,
+        health_timeout: float = HEALTH_TIMEOUT,
     ) -> None:
         self._on_status = on_status
         self._connect_timeout = connect_timeout
         self._call_timeout = call_timeout
         self._reconnect_initial = reconnect_initial
         self._reconnect_max = reconnect_max
+        self._health_interval = health_interval
+        self._health_timeout = health_timeout
         self._lock = threading.Lock()
         self._reload_lock = threading.RLock()
         self._states: dict[str, _ServerState] = {}
@@ -269,7 +275,25 @@ class McpManager:
                     state.error = None
                     state.ready.set()
                 self._emit_status()
-                await wake.wait()
+                await self._monitor(state, session)
+
+    async def _monitor(self, state: _ServerState, session) -> None:
+        while not state.stop_requested.is_set():
+            try:
+                await asyncio.wait_for(
+                    session.send_ping(), timeout=self._health_timeout
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                raise RuntimeError(f"健康检查失败: {exc}") from exc
+            try:
+                await asyncio.wait_for(
+                    state.wake.wait(), timeout=self._health_interval
+                )
+            except asyncio.TimeoutError:
+                continue
+            return
 
     def _mark_disconnected(self, state: _ServerState, reason) -> None:
         message = str(reason) or reason.__class__.__name__

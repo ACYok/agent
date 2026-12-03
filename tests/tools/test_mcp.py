@@ -1,3 +1,4 @@
+import asyncio
 import sys
 import time
 from pathlib import Path
@@ -104,6 +105,7 @@ def test_call_failure_marks_server_error(tmp_path):
         lambda servers: statuses.append(servers),
         reconnect_initial=0.05,
         reconnect_max=0.2,
+        call_timeout=2.0,
     )
     manager.reload(
         {"crash": _config(sys.executable, [str(script)])}
@@ -186,6 +188,7 @@ def test_call_failure_recovers_and_keeps_names(tmp_path):
         lambda servers: None,
         reconnect_initial=0.05,
         reconnect_max=0.2,
+        call_timeout=2.0,
     )
     manager.reload({"crash": _config(sys.executable, [str(script)])})
     try:
@@ -198,3 +201,37 @@ def test_call_failure_recovers_and_keeps_names(tmp_path):
         )
     finally:
         manager.stop()
+
+
+def test_monitor_raises_on_ping_failure():
+    from mini_agent.tools.mcp import _ServerState
+
+    manager = McpManager(
+        lambda servers: None, health_interval=0.05, health_timeout=0.05
+    )
+    state = _ServerState(name="x", config={})
+    state.wake = asyncio.Event()
+
+    class BadSession:
+        async def send_ping(self):
+            raise RuntimeError("dead")
+
+    with pytest.raises(RuntimeError, match="健康检查失败"):
+        asyncio.run(manager._monitor(state, BadSession()))
+
+
+def test_monitor_times_out_on_unresponsive_session():
+    from mini_agent.tools.mcp import _ServerState
+
+    manager = McpManager(
+        lambda servers: None, health_interval=0.05, health_timeout=0.05
+    )
+    state = _ServerState(name="x", config={})
+    state.wake = asyncio.Event()
+
+    class SlowSession:
+        async def send_ping(self):
+            await asyncio.sleep(1)
+
+    with pytest.raises(RuntimeError, match="健康检查失败"):
+        asyncio.run(manager._monitor(state, SlowSession()))
