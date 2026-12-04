@@ -5,8 +5,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable
 
-import httpx
-from mcp import ClientSession, StdioServerParameters
+import httpx2
+from mcp import Client, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import (
     create_mcp_http_client,
@@ -61,7 +61,8 @@ class _ServerState:
     config: McpServerConfig | None
     thread: threading.Thread | None = None
     loop: asyncio.AbstractEventLoop | None = None
-    session: ClientSession | None = None
+    client: Client | None = None
+    protocol: str | None = None
     wake: asyncio.Event | None = None
     tools: list[McpToolInfo] = field(default_factory=list)
     ready: threading.Event = field(default_factory=threading.Event)
@@ -155,6 +156,8 @@ class McpManager:
                 "status": state.status,
                 "tools": len(state.tools),
             }
+            if state.protocol:
+                entry["protocol"] = state.protocol
             if state.error:
                 entry["error"] = state.error
             result.append(entry)
@@ -169,24 +172,24 @@ class McpManager:
                     continue
                 if (
                     state.status != "ready"
-                    or state.session is None
+                    or state.client is None
                     or state.loop is None
                 ):
                     raise McpError(f"MCP 工具不可用: {namespaced}")
-                session = state.session
+                client = state.client
                 if info.kind == "resource":
                     future = asyncio.run_coroutine_threadsafe(
-                        session.read_resource(info.uri), state.loop
+                        client.read_resource(info.uri), state.loop
                     )
                 else:
                     future = asyncio.run_coroutine_threadsafe(
-                        session.call_tool(info.name, arguments), state.loop
+                        client.call_tool(info.name, arguments), state.loop
                     )
                 try:
                     result = future.result(timeout=self._call_timeout)
                 except Exception as exc:
                     future.cancel()
-                    self._mark_call_failure(state, session, exc)
+                    self._mark_call_failure(state, client, exc)
                     raise McpError(f"MCP 调用失败: {exc}") from exc
                 if info.kind == "resource":
                     return flatten_resource_contents(result.contents)
@@ -270,10 +273,10 @@ class McpManager:
         return infos
 
     def _mark_call_failure(
-        self, state: _ServerState, session, exc: Exception
+        self, state: _ServerState, client, exc: Exception
     ) -> bool:
         with self._lock:
-            if state.session is not session:
+            if state.client is not client:
                 return False
             state.status = "error"
             state.error = str(exc) or exc.__class__.__name__
@@ -323,8 +326,8 @@ class McpManager:
             if failed:
                 delay = min(delay * 2, self._reconnect_max)
 
-    def _http_timeout(self) -> httpx.Timeout:
-        return httpx.Timeout(
+    def _http_timeout(self) -> httpx2.Timeout:
+        return httpx2.Timeout(
             connect=self._connect_timeout,
             read=self._call_timeout,
             write=self._connect_timeout,
@@ -348,22 +351,33 @@ class McpManager:
                 env=env,
                 cwd=os.getcwd(),
             )
-            async with stdio_client(params) as (read, write):
-                await self._serve_session(state, config, read, write)
+            await self._run_client(state, config, stdio_client(params))
         else:
             async with create_mcp_http_client(
                 headers=config.headers or None,
                 timeout=self._http_timeout(),
             ) as http_client:
-                async with streamable_http_client(
-                    config.url, http_client=http_client
-                ) as (read, write, _):
-                    await self._serve_session(state, config, read, write)
+                await self._run_client(
+                    state,
+                    config,
+                    streamable_http_client(config.url, http_client=http_client),
+                )
 
-    async def _list_resources(self, session) -> list:
+    async def _run_client(
+        self, state: _ServerState, config: McpServerConfig, transport
+    ) -> None:
+        client = Client(transport, mode="auto", cache=None)
+        try:
+            async with asyncio.timeout(self._connect_timeout):
+                await client.__aenter__()
+            await self._serve_session(state, config, client)
+        finally:
+            await client.__aexit__(None, None, None)
+
+    async def _list_resources(self, client) -> list:
         try:
             result = await asyncio.wait_for(
-                session.list_resources(),
+                client.list_resources(),
                 timeout=min(self._connect_timeout, self._resource_list_timeout),
             )
             return list(result.resources)
@@ -371,39 +385,36 @@ class McpManager:
             return []
 
     async def _serve_session(
-        self, state: _ServerState, config: McpServerConfig, read, write
+        self, state: _ServerState, config: McpServerConfig, client: Client
     ) -> None:
-        async with ClientSession(read, write) as session:
-            await asyncio.wait_for(
-                session.initialize(), timeout=self._connect_timeout
-            )
-            listed = await asyncio.wait_for(
-                session.list_tools(), timeout=self._connect_timeout
-            )
-            if state.stop_requested.is_set():
-                return
-            tool_infos = self._build_tools(
-                state.name, list(listed.tools), config.trusted
-            )
-            raw_resources = await self._list_resources(session)
-            resource_infos = self._build_resources(
-                state.name, raw_resources, config.trusted
-            )
-            infos = tool_infos + resource_infos
-            with self._lock:
-                state.session = session
-                state.tools = infos
-                state.status = "ready"
-                state.error = None
-                state.ready.set()
-            self._emit_status()
-            await self._monitor(state, session)
+        listed = await asyncio.wait_for(
+            client.list_tools(), timeout=self._connect_timeout
+        )
+        if state.stop_requested.is_set():
+            return
+        tool_infos = self._build_tools(
+            state.name, list(listed.tools), config.trusted
+        )
+        raw_resources = await self._list_resources(client)
+        resource_infos = self._build_resources(
+            state.name, raw_resources, config.trusted
+        )
+        infos = tool_infos + resource_infos
+        with self._lock:
+            state.client = client
+            state.protocol = client.protocol_version
+            state.tools = infos
+            state.status = "ready"
+            state.error = None
+            state.ready.set()
+        self._emit_status()
+        await self._monitor(state, client)
 
-    async def _monitor(self, state: _ServerState, session) -> None:
+    async def _monitor(self, state: _ServerState, client) -> None:
         while not state.stop_requested.is_set():
             try:
                 await asyncio.wait_for(
-                    session.send_ping(), timeout=self._health_timeout
+                    client.list_tools(), timeout=self._health_timeout
                 )
             except asyncio.CancelledError:
                 raise
@@ -423,7 +434,8 @@ class McpManager:
             for info in state.tools:
                 self._used_names.discard(info.namespaced)
             state.tools = []
-            state.session = None
+            state.client = None
+            state.protocol = None
             state.status = "error"
             state.error = message
             state.ready.set()

@@ -29,6 +29,7 @@ export interface McpServerStatus {
   name: string;
   status: McpServerStatusValue;
   tools: number;
+  protocol?: string;
   error?: string;
 }
 

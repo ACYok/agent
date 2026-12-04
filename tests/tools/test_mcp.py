@@ -62,6 +62,18 @@ def test_manager_discovers_and_calls_demo_server():
         manager.stop()
 
 
+def test_negotiates_2026_07_28_protocol():
+    manager = McpManager(lambda servers: None)
+    manager.reload({"demo": _config(sys.executable, [DEMO_SERVER])})
+    try:
+        manager.wait_ready(timeout=30)
+        status = manager.status()[0]
+        assert status["status"] == "ready"
+        assert status["protocol"] == "2026-07-28"
+    finally:
+        manager.stop()
+
+
 def test_bad_command_marks_error_without_raising():
     manager = McpManager(lambda event: None)
     manager.reload(
@@ -95,9 +107,9 @@ def test_call_failure_marks_server_error(tmp_path):
     statuses = []
     script = tmp_path / "crash_server.py"
     script.write_text(
-        "from mcp.server.fastmcp import FastMCP\n"
+        "from mcp.server.mcpserver import MCPServer\n"
         "import os\n"
-        "mcp = FastMCP('crash')\n"
+        "mcp = MCPServer('crash')\n"
         "@mcp.tool()\n"
         "def die() -> str:\n"
         "    os._exit(1)\n"
@@ -179,9 +191,9 @@ def test_reconnects_after_initial_start_failure(tmp_path):
 def test_call_failure_recovers_and_keeps_names(tmp_path):
     script = tmp_path / "crash_server.py"
     script.write_text(
-        "from mcp.server.fastmcp import FastMCP\n"
+        "from mcp.server.mcpserver import MCPServer\n"
         "import os\n"
-        "mcp = FastMCP('crash')\n"
+        "mcp = MCPServer('crash')\n"
         "@mcp.tool()\n"
         "def die() -> str:\n"
         "    os._exit(1)\n"
@@ -208,7 +220,7 @@ def test_call_failure_recovers_and_keeps_names(tmp_path):
         manager.stop()
 
 
-def test_monitor_raises_on_ping_failure():
+def test_monitor_raises_on_health_check_failure():
     from mini_agent.tools.mcp import _ServerState
 
     manager = McpManager(
@@ -217,12 +229,12 @@ def test_monitor_raises_on_ping_failure():
     state = _ServerState(name="x", config=None)
     state.wake = asyncio.Event()
 
-    class BadSession:
-        async def send_ping(self):
+    class BadClient:
+        async def list_tools(self):
             raise RuntimeError("dead")
 
     with pytest.raises(RuntimeError, match="健康检查失败"):
-        asyncio.run(manager._monitor(state, BadSession()))
+        asyncio.run(manager._monitor(state, BadClient()))
 
 
 def test_monitor_times_out_on_unresponsive_session():
@@ -234,12 +246,12 @@ def test_monitor_times_out_on_unresponsive_session():
     state = _ServerState(name="x", config=None)
     state.wake = asyncio.Event()
 
-    class SlowSession:
-        async def send_ping(self):
+    class SlowClient:
+        async def list_tools(self):
             await asyncio.sleep(1)
 
     with pytest.raises(RuntimeError, match="健康检查失败"):
-        asyncio.run(manager._monitor(state, SlowSession()))
+        asyncio.run(manager._monitor(state, SlowClient()))
 
 
 def test_late_call_failure_ignored_when_session_replaced():
@@ -247,11 +259,11 @@ def test_late_call_failure_ignored_when_session_replaced():
 
     manager = McpManager(lambda servers: None)
     state = _ServerState(name="x", config=None, status="ready")
-    new_session = object()
-    state.session = new_session
+    new_client = object()
+    state.client = new_client
     assert manager._mark_call_failure(state, object(), RuntimeError("late")) is False
     assert state.status == "ready"
-    assert state.session is new_session
+    assert state.client is new_client
 
 
 def test_call_failure_marks_current_session_error():
@@ -260,9 +272,9 @@ def test_call_failure_marks_current_session_error():
     statuses = []
     manager = McpManager(lambda servers: statuses.append(servers))
     state = _ServerState(name="x", config=None, status="ready")
-    session = object()
-    state.session = session
-    assert manager._mark_call_failure(state, session, RuntimeError("boom")) is True
+    client = object()
+    state.client = client
+    assert manager._mark_call_failure(state, client, RuntimeError("boom")) is True
     assert state.status == "error"
     assert state.error == "boom"
     assert statuses
@@ -322,12 +334,12 @@ def test_http_transport_discovers_and_calls(tmp_path):
     port = _free_port()
     script.write_text(
         "import sys\n"
-        "from mcp.server.fastmcp import FastMCP\n"
-        "mcp = FastMCP('web', host='127.0.0.1', port=int(sys.argv[1]))\n"
+        "from mcp.server.mcpserver import MCPServer\n"
+        "mcp = MCPServer('web')\n"
         "@mcp.tool()\n"
         "def echo(text: str) -> str:\n"
         "    return text\n"
-        "mcp.run(transport='streamable-http')\n",
+        "mcp.run(transport='streamable-http', host='127.0.0.1', port=int(sys.argv[1]))\n",
         encoding="utf-8",
     )
     proc = subprocess.Popen(
@@ -367,8 +379,8 @@ def test_http_transport_discovers_and_calls(tmp_path):
 def test_resource_discovered_as_read_only_tool(tmp_path):
     script = tmp_path / "resource_server.py"
     script.write_text(
-        "from mcp.server.fastmcp import FastMCP\n"
-        "mcp = FastMCP('demo')\n"
+        "from mcp.server.mcpserver import MCPServer\n"
+        "mcp = MCPServer('demo')\n"
         "@mcp.tool()\n"
         "def echo(text: str) -> str:\n"
         "    return text\n"
