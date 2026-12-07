@@ -141,6 +141,18 @@ class BridgeServer:
                 if configs != self._mcp_configs:
                     self._mcp_configs = configs
                     self._schedule_mcp_reload()
+        elif kind == "mcp.authorize":
+            name = str(request.get("server", ""))
+            try:
+                self.mcp_manager.authorize(name)
+            except Exception as exc:
+                self.emit(
+                    {
+                        "type": "error",
+                        "id": request.get("id"),
+                        "message": str(exc),
+                    }
+                )
         elif kind == "trace.list":
             session_id = str(request.get("session_id", ""))
             self.emit(
