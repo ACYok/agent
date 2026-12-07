@@ -121,6 +121,14 @@ export default function App() {
         onNew={() => {
           void startNewChat();
         }}
+        onNewInWorkspace={(workspace) =>
+          useAgentStore.getState().newSession(workspace)
+        }
+        onRevealWorkspace={(workspace) => {
+          void (window as unknown as { api?: DesktopApi }).api?.revealWorkspace(
+            workspace
+          );
+        }}
         onOpenSettings={() => setSettingsOpen(true)}
         onDelete={(id) => useAgentStore.getState().deleteSession(id)}
       />

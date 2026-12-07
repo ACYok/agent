@@ -166,6 +166,10 @@ app.whenReady().then(() => {
     return workspace;
   });
 
+  ipcMain.handle("workspace:reveal", (_event, path: string) =>
+    shell.openPath(path)
+  );
+
   createWindow();
   startBridge();
 

@@ -158,4 +158,5 @@ export interface DesktopApi {
   pickWorkspace(): Promise<string | null>;
   getSettings(): Promise<Settings>;
   saveSettings(settings: Settings): Promise<void>;
+  revealWorkspace(path: string): Promise<void>;
 }

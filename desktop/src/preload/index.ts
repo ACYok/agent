@@ -18,6 +18,8 @@ const api = {
     ipcRenderer.invoke("settings:set", settings),
   pickWorkspace: (): Promise<string | null> =>
     ipcRenderer.invoke("workspace:pick"),
+  revealWorkspace: (path: string): Promise<void> =>
+    ipcRenderer.invoke("workspace:reveal", path),
   notifyReady: (): void => {
     ipcRenderer.send("renderer:ready");
   }
