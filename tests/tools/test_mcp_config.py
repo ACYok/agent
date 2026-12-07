@@ -115,3 +115,81 @@ def test_parse_trusted_defaults_true_for_stdio():
 def test_parse_preserves_explicit_untrusted():
     config = parse_server_config("x", {"command": "python", "trusted": False})
     assert config.trusted is False
+
+
+def test_parse_http_oauth_config():
+    config = parse_server_config(
+        "gh",
+        {
+            "transport": "http",
+            "url": "https://api.githubcopilot.com/mcp/",
+            "auth": "oauth",
+            "oauth_client_id": "Iv1.x",
+            "oauth_client_secret": "s",
+            "oauth_redirect_port": 9000,
+        },
+    )
+    assert config.auth == "oauth"
+    assert config.oauth_client_id == "Iv1.x"
+    assert config.oauth_client_secret == "s"
+    assert config.oauth_redirect_port == 9000
+
+
+def test_parse_defaults_oauth_redirect_port():
+    config = parse_server_config(
+        "gh",
+        {"transport": "http", "url": "https://x/mcp", "auth": "oauth"},
+    )
+    assert config.oauth_redirect_port == 8765
+
+
+def test_parse_rejects_oauth_for_stdio():
+    with pytest.raises(McpConfigError, match="auth 必须"):
+        parse_server_config("x", {"command": "python", "auth": "oauth"})
+
+
+def test_parse_oauth_fields_require_flag():
+    with pytest.raises(McpConfigError, match=r"oauth_\* 需要"):
+        parse_server_config(
+            "x", {"transport": "http", "url": "https://x/mcp", "oauth_client_id": "a"}
+        )
+
+
+def test_parse_rejects_secret_without_client_id():
+    with pytest.raises(McpConfigError, match="需要 oauth_client_id"):
+        parse_server_config(
+            "x",
+            {
+                "transport": "http",
+                "url": "https://x/mcp",
+                "auth": "oauth",
+                "oauth_client_secret": "s",
+            },
+        )
+
+
+@pytest.mark.parametrize("port", [0, 80, 70000, "8765"])
+def test_parse_rejects_bad_redirect_port(port):
+    with pytest.raises(McpConfigError, match="1024-65535"):
+        parse_server_config(
+            "x",
+            {
+                "transport": "http",
+                "url": "https://x/mcp",
+                "auth": "oauth",
+                "oauth_redirect_port": port,
+            },
+        )
+
+
+def test_parse_rejects_authorization_header_with_oauth():
+    with pytest.raises(McpConfigError, match="不能同时设置 Authorization"):
+        parse_server_config(
+            "x",
+            {
+                "transport": "http",
+                "url": "https://x/mcp",
+                "auth": "oauth",
+                "headers": {"authorization": "Bearer t"},
+            },
+        )

@@ -10,6 +10,10 @@ _ALLOWED_KEYS = {
     "headers",
     "enabled",
     "trusted",
+    "auth",
+    "oauth_client_id",
+    "oauth_client_secret",
+    "oauth_redirect_port",
 }
 
 
@@ -28,6 +32,10 @@ class McpServerConfig:
     headers: dict[str, str] = field(default_factory=dict)
     enabled: bool = True
     trusted: bool = True
+    auth: str = ""
+    oauth_client_id: str = ""
+    oauth_client_secret: str = ""
+    oauth_redirect_port: int = 8765
 
 
 def _string_list(value: Any, label: str) -> list[str]:
@@ -71,6 +79,30 @@ def parse_server_config(name: str, raw: object) -> McpServerConfig:
     trusted = raw.get("trusted", transport == "stdio")
     if not isinstance(trusted, bool):
         raise McpConfigError(f"{name}: trusted 必须是布尔值")
+    auth = raw.get("auth", "")
+    if auth not in {"", "oauth"}:
+        raise McpConfigError(f"{name}: auth 必须是 oauth 或省略")
+    oauth_client_id = raw.get("oauth_client_id", "")
+    oauth_client_secret = raw.get("oauth_client_secret", "")
+    if not isinstance(oauth_client_id, str) or not isinstance(
+        oauth_client_secret, str
+    ):
+        raise McpConfigError(
+            f"{name}: oauth_client_id/oauth_client_secret 必须是字符串"
+        )
+    oauth_redirect_port = raw.get("oauth_redirect_port", 8765)
+    if (
+        not isinstance(oauth_redirect_port, int)
+        or isinstance(oauth_redirect_port, bool)
+        or not 1024 <= oauth_redirect_port <= 65535
+    ):
+        raise McpConfigError(f"{name}: oauth_redirect_port 必须在 1024-65535")
+    if auth != "oauth" and (
+        oauth_client_id or oauth_client_secret or "oauth_redirect_port" in raw
+    ):
+        raise McpConfigError(f"{name}: oauth_* 需要 auth=oauth")
+    if oauth_client_secret and not oauth_client_id:
+        raise McpConfigError(f"{name}: oauth_client_secret 需要 oauth_client_id")
     if transport == "http":
         if not url:
             raise McpConfigError(f"{name}: http 配置需要 url")
@@ -82,6 +114,12 @@ def parse_server_config(name: str, raw: object) -> McpServerConfig:
             raise McpConfigError(f"{name}: http 配置不能包含 args")
         if env:
             raise McpConfigError(f"{name}: http 配置不能包含 env")
+        if auth == "oauth" and any(
+            key.lower() == "authorization" for key in headers
+        ):
+            raise McpConfigError(
+                f"{name}: OAuth 模式不能同时设置 Authorization 请求头"
+            )
         return McpServerConfig(
             name=name,
             transport="http",
@@ -89,7 +127,13 @@ def parse_server_config(name: str, raw: object) -> McpServerConfig:
             headers=headers,
             enabled=enabled,
             trusted=trusted,
+            auth=auth,
+            oauth_client_id=oauth_client_id,
+            oauth_client_secret=oauth_client_secret,
+            oauth_redirect_port=oauth_redirect_port,
         )
+    if auth:
+        raise McpConfigError(f"{name}: stdio 配置中 auth 必须省略")
     if not command.strip():
         raise McpConfigError(f"{name}: command 必须是非空字符串")
     if url or headers:
