@@ -61,7 +61,7 @@ npm run dev
 - 会话历史：SQLite，存在 `userData/sessions.db`
 - Python 解释器：默认 PATH 上的 `python`，可用 `AGENT_PYTHON` 指定
 - 工作区：新建对话时选择目录（默认上次目录）；所有文件与命令操作限制在该目录内
-- MCP：设置页添加本地 stdio 服务器（命令/参数/环境变量），自动发现工具；工具调用默认需审批
+- MCP：设置页添加本地 stdio 或远程 HTTP 服务器，支持静态请求头与 OAuth 授权；自动发现工具，工具调用默认需审批
 - 主题：亮色 / 深色 / 跟随系统，在设置中切换并持久化
 - 审批 diff：写文件、编辑文件时在审批弹窗中展示改动（`+/-` 着色）
 
@@ -91,15 +91,29 @@ python examples/mcp_demo_server.py
 
 在桌面版「设置 → MCP 服务器」添加：名称 `demo`、命令 `python`、参数 `examples/mcp_demo_server.py`。保存后状态变为「运行中」，工具数为 2（`echo`、`add`）。
 
-### GitHub MCP 的 OAuth 授权
+### MCP OAuth 授权
 
-1. GitHub → Settings → Developer settings → OAuth Apps → New OAuth App。
-2. Authorization callback URL 填 `http://127.0.0.1:8765/callback`。
-3. 桌面端设置里新建 MCP server：URL `https://api.githubcopilot.com/mcp/`，
-   勾选「使用 OAuth 授权」，填 Client ID 与 Client secret。
-4. 保存 → 刷新工具 → 点「授权」→ 浏览器登录 → 状态变为「运行中」。
+远程 MCP 服务器要求 OAuth 时，在「设置 → MCP 服务器」里：
 
-不想注册 OAuth App 时，仍可在请求头填 `Authorization=Bearer <PAT>`，不勾选 OAuth。
+1. 新建 HTTP server，填 URL，勾选「使用 OAuth 授权」。
+2. 如果服务器的授权服务器支持动态客户端注册（大多数 MCP 服务），
+   Client ID / Client secret 留空即可，首次授权时会自动注册。
+3. 如果服务商要求预注册客户端，先去服务商后台创建 OAuth 应用，把回调地址填成
+   `http://127.0.0.1:8765/callback`（端口与设置页的「OAuth 回调端口」一致），
+   再把 Client ID / Secret 填入。
+4. 保存 → 刷新工具 → 状态变为「需要授权」→ 点「授权」→ 浏览器登录。
+
+回调服务器只监听 `127.0.0.1`；token 按服务器保存，重启后自动复用并在过期时刷新。
+不想用 OAuth 时，不勾选该选项，在请求头里填 `Authorization=Bearer <TOKEN>` 即可。
+
+#### 示例：GitHub 远程 MCP
+
+GitHub 的授权服务器不提供动态注册，需要预注册客户端：
+
+1. GitHub → Settings → Developer settings → OAuth Apps → New OAuth App，
+   Authorization callback URL 填 `http://127.0.0.1:8765/callback`。
+2. 新建 MCP server：URL `https://api.githubcopilot.com/mcp/`，勾选 OAuth，
+   填 Client ID 与 Client secret。
 
 ## 组成部件对照
 

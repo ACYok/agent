@@ -122,7 +122,7 @@ def test_parse_http_oauth_config():
         "gh",
         {
             "transport": "http",
-            "url": "https://api.githubcopilot.com/mcp/",
+            "url": "https://mcp.example.com/mcp",
             "auth": "oauth",
             "oauth_client_id": "Iv1.x",
             "oauth_client_secret": "s",

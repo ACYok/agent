@@ -176,7 +176,7 @@ describe("SettingsDialog oauth", () => {
     });
     fireEvent.change(
       screen.getByPlaceholderText("URL（例如 https://host/mcp）"),
-      { target: { value: "https://api.githubcopilot.com/mcp/" } }
+      { target: { value: "https://mcp.example.com/mcp" } }
     );
     fireEvent.click(screen.getByLabelText("使用 OAuth 授权"));
     fireEvent.change(screen.getByLabelText("OAuth Client ID"), {
@@ -235,7 +235,7 @@ describe("SettingsDialog oauth status", () => {
               command: "",
               args: [],
               env: {},
-              url: "https://api.githubcopilot.com/mcp/",
+              url: "https://mcp.example.com/mcp",
               headers: {},
               enabled: true,
               auth: "oauth"
@@ -265,7 +265,7 @@ describe("SettingsDialog oauth status", () => {
               command: "",
               args: [],
               env: {},
-              url: "https://api.githubcopilot.com/mcp/",
+              url: "https://mcp.example.com/mcp",
               headers: {},
               enabled: true,
               auth: "oauth"

@@ -462,6 +462,11 @@ export function SettingsDialog({
                         onChange={(event) => setOauthPort(event.target.value)}
                         className="w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]"
                       />
+                      <p className="text-xs text-[var(--muted)]">
+                        支持动态注册的服务器可留空 Client ID；需要预注册的服务器
+                        （如 GitHub）请填 Client ID / Secret，并把回调地址
+                        http://127.0.0.1:端口/callback 填到服务商后台。
+                      </p>
                     </>
                   )}
                 </>

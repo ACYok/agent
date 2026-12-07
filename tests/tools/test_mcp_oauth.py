@@ -23,7 +23,7 @@ from mini_agent.tools.mcp_oauth import (
     token_dir,
 )
 
-URL = "https://api.githubcopilot.com/mcp/"
+URL = "https://mcp.example.com/mcp"
 REDIRECT = "http://127.0.0.1:8765/callback"
 
 

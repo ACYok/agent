@@ -7,14 +7,14 @@
 
 让远程 MCP 服务器（Streamable HTTP）支持 OAuth 2.1 浏览器授权：没 token 时设置页显示「需要授权」，用户点一下打开浏览器完成登录，token 持久化并在过期时自动刷新。替代目前只能手贴 PAT 的做法。
 
-目标场景是 GitHub 这类远程 MCP：`https://api.githubcopilot.com/mcp/`。
+目标场景是所有要求 OAuth 的 Streamable HTTP MCP 服务器，不绑定具体服务商。GitHub 的远程 MCP 是其中一个特殊案例（授权服务器不提供动态注册），作为预注册客户端的示例。
 
 ## 目标
 
 - HTTP server 配置新增 `auth: "oauth"`，与静态 `headers` 并存（二选一使用）。
 - 支持两种 OAuth 客户端来源：
   - 动态客户端注册（DCR，RFC 7591），适用于大多数 MCP 服务器，零配置。
-  - 预注册静态客户端：配置 `oauth_client_id` / `oauth_client_secret`，适用于 GitHub（其授权服务器不提供 `registration_endpoint`）。
+  - 预注册静态客户端：配置 `oauth_client_id` / `oauth_client_secret`，适用于不提供 `registration_endpoint` 的授权服务器（例如 GitHub）。
 - 授权由用户显式触发：状态为「需要授权」时出现「授权」按钮，点击后才打开浏览器；自动重连不弹窗。
 - token 与客户端注册信息按 server 持久化，重启后仍能识别过期并自动刷新；刷新失败或 401 后回到「需要授权」。
 - stdio 与现有 HTTP（静态 headers）行为完全不变。
@@ -32,7 +32,7 @@
 - Python 侧 MCP SDK 为 2.3.0，自带 `mcp.client.auth.OAuthClientProvider`（DCR + PKCE S256 + 刷新 + issuer 校验）。我们只实现它要求的 `TokenStorage` 与 `redirect_handler`/`callback_handler`。
 - SDK 的两个已知缺口，必须由子类补：
   1. `_initialize()` 只加载 token，不恢复过期时间，导致 `is_token_valid()` 在重启后恒为真、不会主动刷新。
-  2. token 交换与刷新的请求不带 `Accept` 头，而响应强制按 JSON 解析；GitHub 默认返回表单编码。
+  2. token 交换与刷新的请求不带 `Accept` 头，而响应强制按 JSON 解析；部分授权服务器（如 GitHub）默认返回表单编码。
 - SDK 会用服务器元数据覆盖构造时传入的 `scope`（`get_client_metadata_scopes`），因此不提供 scope 配置项。
 - 授权流程运行在 `McpManager` 的 per-server asyncio 线程里，回调 HTTP 服务器必须绑定 `127.0.0.1`。
 - wire 协议只做增量：新增一个请求类型与两个状态值，不改已有字段。
@@ -85,7 +85,7 @@ SDK 已处理：401 后的 `WWW-Authenticate` 解析、Protected Resource Metada
 ### 回调端口
 
 - `oauth_redirect_port` 缺省 8765，允许 1024–65535；**不允许 0**。
-- 预注册静态客户端（配置了 `oauth_client_id`）：必须精确绑定该端口，被占用直接置 `error`，提示「回调端口 8765 被占用，请释放端口或修改 GitHub OAuth App 的回调地址」。理由：授权服务器只接受注册时那个 URI。
+- 预注册静态客户端（配置了 `oauth_client_id`）：必须精确绑定该端口，被占用直接置 `error`，提示「回调端口 8765 被占用，请释放端口或修改服务商注册的回调地址与 oauth_redirect_port」。理由：授权服务器只接受注册时那个 URI。
 - DCR 客户端：从该端口起顺延尝试 +1…+9；若最终端口与已存 `client_info.redirect_uris` 不一致，删除 `client_info`（保留 token）以便重新注册。
 
 ## 配置 schema
@@ -95,7 +95,7 @@ HTTP server 新增可选键（`mcp_config.py` 的 `_ALLOWED_KEYS` 同步扩充�
 ```json
 {
   "transport": "http",
-  "url": "https://api.githubcopilot.com/mcp/",
+  "url": "https://mcp.example.com/mcp",
   "auth": "oauth",
   "oauth_client_id": "Iv1.xxxx",
   "oauth_client_secret": "xxxx",
@@ -146,7 +146,7 @@ HTTP server 新增可选键（`mcp_config.py` 的 `_ALLOWED_KEYS` 同步扩充�
 - `MiniAgentOAuthProvider(OAuthClientProvider)`：
   - 构造时接收 `expires_at: float | None`。
   - 重写 `_initialize()`：调用父类后，用 `expires_at` 回填 `context.token_expiry_time`，让重启后的过期判断与刷新生效。
-  - 重写 `_exchange_token_authorization_code()` 与 `_refresh_token()`：在父类返回的请求上补 `Accept: application/json`（GitHub 兼容）。
+  - 重写 `_exchange_token_authorization_code()` 与 `_refresh_token()`：在父类返回的请求上补 `Accept: application/json`（兼容默认返回表单编码的授权服务器，如 GitHub）。
 - `FileTokenStorage(server_name, directory)`：实现 SDK 的 `TokenStorage` 协议，读写 `<dir>/<safe_name>-<key8>.json`；原子写（临时文件 + `os.replace`）；文件损坏或字段非法时按「无凭据」处理；额外提供 `get_expires_at()`。
   - 文件名键：`sha1(url + "\0" + (client_id or ""))[:8]`，因此改名不影响，改 URL 或 client ID 会自然换到新文件。
   - 写入成功后清理同 `<safe_name>` 前缀下键不同的旧文件（避免改配置后残留）。
@@ -195,14 +195,23 @@ HTTP server 新增可选键（`mcp_config.py` 的 `_ALLOWED_KEYS` 同步扩充�
   - `auth="oauth"` 且 headers 里有 `Authorization` 时提示并阻止保存（或自动移除该行）。
   - server 行状态映射新增「需要授权」（琥珀色）与「授权中」（蓝色）；`auth_required` 时显示「授权」按钮，点击调用 `onAuthorize(name)`。
 
-## GitHub 接入说明（写入 README）
+## 接入说明（写入 README）
+
+通用步骤：
+
+1. 新建 HTTP server，填 URL，勾选「使用 OAuth 授权」。
+2. 支持动态注册的服务器：Client ID / Secret 留空，首次授权自动注册。
+3. 需要预注册的服务器：先在服务商后台创建 OAuth 客户端，回调地址填
+   `http://127.0.0.1:<oauth_redirect_port>/callback`，再把 Client ID / Secret 填入。
+4. 保存 → 刷新工具 → 状态变「需要授权」→ 点「授权」→ 浏览器登录 → 状态变「运行中」。
+
+以 GitHub 为例（其授权服务器不支持动态注册）：
 
 1. GitHub → Settings → Developer settings → OAuth Apps → New OAuth App。
 2. Authorization callback URL 填 `http://127.0.0.1:8765/callback`（与 `oauth_redirect_port` 一致）。
-3. 在应用设置里新建 MCP server：URL `https://api.githubcopilot.com/mcp/`，勾选 OAuth，填 Client ID / Client secret。
-4. 保存 → 刷新工具 → 点「授权」→ 浏览器登录 → 状态变「运行中」。
+3. 新建 MCP server：URL `https://api.githubcopilot.com/mcp/`，勾选 OAuth，填 Client ID / Client secret。
 
-若不想注册 OAuth App，仍可在请求头填 `Authorization=Bearer <PAT>`，不勾选 OAuth。
+不想用 OAuth 时，可在请求头填 `Authorization=Bearer <TOKEN>`，不勾选 OAuth。
 
 ## 测试
 
@@ -235,7 +244,7 @@ Python：
 - 修改 `desktop/src/renderer/src/store/agentStore.ts`
 - 修改 `desktop/src/renderer/src/App.tsx`
 - 修改 `desktop/src/renderer/src/components/SettingsDialog.tsx`
-- 修改 `README.md`（GitHub OAuth App 步骤）
+- 修改 `README.md`（MCP OAuth 配置步骤）
 - 测试：`tests/tools/test_mcp_config.py`、`tests/tools/test_mcp_oauth.py`、`tests/tools/test_mcp.py`、`desktop/src/main/__tests__/settings.test.ts`、`desktop/src/renderer/src/components/__tests__/SettingsDialog.test.tsx`
 
 ## 留给实现者的决定
@@ -243,4 +252,4 @@ Python：
 - 回调页面的 HTML 文案与样式。
 - `authorizing` 状态下是否在 UI 显示回调 URL（当前只显示状态）。
 - 测试用假授权服务器的具体实现方式（标准库 `http.server` 或 Starlette）。
-- 假服务器 token 端点同时支持 JSON 与表单两种响应，以同时覆盖 GitHub 兼容路径。
+- 假服务器 token 端点同时支持 JSON 与表单两种响应，以覆盖默认返回表单编码的授权服务器。

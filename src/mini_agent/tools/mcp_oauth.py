@@ -282,7 +282,8 @@ class LoopbackCallbackServer:
             self._thread.start()
             return self.redirect_uri
         raise CallbackPortError(
-            f"无法绑定回调端口 {self._requested_port}: {last_error}"
+            f"无法绑定回调端口 {self._requested_port}: {last_error}。"
+            "请释放该端口，或修改服务商注册的回调地址与 oauth_redirect_port"
         )
 
     async def wait(self) -> AuthorizationCodeResult:
