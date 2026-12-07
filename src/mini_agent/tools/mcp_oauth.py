@@ -1,16 +1,26 @@
+import asyncio
 import hashlib
 import json
 import os
+import queue
 import re
 import tempfile
+import threading
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import httpx2
 from mcp.client.auth import OAuthClientProvider
-from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
+from mcp.shared.auth import (
+    AuthorizationCodeResult,
+    OAuthClientInformationFull,
+    OAuthToken,
+)
 from mcp.shared.auth_utils import calculate_token_expiry
 
 DEFAULT_REDIRECT_PORT = 8765
+CALLBACK_PATH = "/callback"
 
 
 def _safe_name(server_name: str) -> str:
@@ -198,3 +208,133 @@ class MiniAgentOAuthProvider(OAuthClientProvider):
         request = await super()._refresh_token()
         request.headers["Accept"] = "application/json"
         return request
+
+
+class CallbackPortError(RuntimeError):
+    pass
+
+
+class CallbackTimeout(RuntimeError):
+    pass
+
+
+class OAuthDenied(RuntimeError):
+    pass
+
+
+class _CallbackHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = False
+    daemon_threads = True
+
+
+class LoopbackCallbackServer:
+    def __init__(
+        self, port: int, *, strict_port: bool = False, timeout: float = 300.0
+    ) -> None:
+        self._requested_port = port
+        self._strict = strict_port
+        self._timeout = timeout
+        self._port = port
+        self._server: _CallbackHTTPServer | None = None
+        self._thread: threading.Thread | None = None
+        self._queue: queue.Queue = queue.Queue(maxsize=1)
+
+    @property
+    def port(self) -> int:
+        return self._port
+
+    @property
+    def redirect_uri(self) -> str:
+        return f"http://127.0.0.1:{self._port}{CALLBACK_PATH}"
+
+    def start(self) -> str:
+        candidates = (
+            [self._requested_port]
+            if self._strict
+            else list(range(self._requested_port, self._requested_port + 10))
+        )
+        last_error: OSError | None = None
+        for candidate in candidates:
+            try:
+                server = _CallbackHTTPServer(
+                    ("127.0.0.1", candidate), self._make_handler()
+                )
+            except OSError as exc:
+                last_error = exc
+                continue
+            self._server = server
+            self._port = server.server_address[1]
+            self._thread = threading.Thread(
+                target=server.serve_forever, daemon=True
+            )
+            self._thread.start()
+            return self.redirect_uri
+        raise CallbackPortError(
+            f"无法绑定回调端口 {self._requested_port}: {last_error}"
+        )
+
+    async def wait(self) -> AuthorizationCodeResult:
+        try:
+            item = await asyncio.to_thread(
+                self._queue.get, timeout=self._timeout
+            )
+        except queue.Empty:
+            raise CallbackTimeout("等待授权超时") from None
+        if isinstance(item, BaseException):
+            raise item
+        return item
+
+    def stop(self) -> None:
+        server = self._server
+        self._server = None
+        if server is not None:
+            server.shutdown()
+            server.server_close()
+
+    def _make_handler(self):
+        results = self._queue
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                parsed = urllib.parse.urlparse(self.path)
+                if parsed.path != CALLBACK_PATH:
+                    self._respond(404, "未找到")
+                    return
+                params = urllib.parse.parse_qs(parsed.query)
+                error = (params.get("error") or [""])[0]
+                if error:
+                    self._respond(400, f"授权失败：{error}")
+                    self._put(OAuthDenied(error))
+                    return
+                code = (params.get("code") or [""])[0]
+                state = (params.get("state") or [""])[0]
+                if not code or not state:
+                    self._respond(400, "缺少 code 或 state")
+                    return
+                iss = (params.get("iss") or [None])[0]
+                self._respond(200, "<h1>授权完成，可以回到应用</h1>")
+                self._put(
+                    AuthorizationCodeResult(code=code, state=state, iss=iss)
+                )
+
+            def _put(self, item) -> None:
+                try:
+                    results.put_nowait(item)
+                except queue.Full:
+                    pass
+
+            def _respond(self, status: int, message: str) -> None:
+                body = (
+                    "<!doctype html><meta charset='utf-8'>"
+                    f"<body>{message}</body>"
+                ).encode("utf-8")
+                self.send_response(status)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args: object) -> None:
+                pass
+
+        return Handler

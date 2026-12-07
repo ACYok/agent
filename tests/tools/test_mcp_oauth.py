@@ -1,5 +1,8 @@
 import asyncio
+import socket
 import time
+import urllib.error
+import urllib.request
 
 import pytest
 from mcp.shared.auth import (
@@ -9,8 +12,12 @@ from mcp.shared.auth import (
 )
 
 from mini_agent.tools.mcp_oauth import (
+    CallbackPortError,
+    CallbackTimeout,
     FileTokenStorage,
+    LoopbackCallbackServer,
     MiniAgentOAuthProvider,
+    OAuthDenied,
     ensure_client_redirect,
     ensure_static_client,
     token_dir,
@@ -151,3 +158,86 @@ def test_provider_accept_header_on_refresh(tmp_path):
     provider.context.client_info = OAuthClientInformationFull(client_id="c1")
     request = asyncio.run(provider._refresh_token())
     assert request.headers["Accept"] == "application/json"
+
+
+def _free_port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def _get(url):
+    return urllib.request.urlopen(url, timeout=5).read().decode()
+
+
+def test_callback_receives_code_and_state():
+    server = LoopbackCallbackServer(_free_port(), timeout=5)
+    redirect = server.start()
+    try:
+        body = _get(f"{redirect}?code=abc&state=xyz&iss=https%3A%2F%2Fas")
+        result = asyncio.run(server.wait())
+    finally:
+        server.stop()
+    assert "授权完成" in body
+    assert (result.code, result.state, result.iss) == ("abc", "xyz", "https://as")
+
+
+def test_callback_access_denied_raises():
+    server = LoopbackCallbackServer(_free_port(), timeout=5)
+    redirect = server.start()
+    try:
+        with pytest.raises(urllib.error.HTTPError):
+            _get(f"{redirect}?error=access_denied")
+        with pytest.raises(OAuthDenied):
+            asyncio.run(server.wait())
+    finally:
+        server.stop()
+
+
+def test_callback_other_path_404():
+    server = LoopbackCallbackServer(_free_port(), timeout=5)
+    server.start()
+    try:
+        with pytest.raises(urllib.error.HTTPError) as exc:
+            _get(server.redirect_uri.replace("/callback", "/nope"))
+        assert exc.value.code == 404
+    finally:
+        server.stop()
+
+
+def test_callback_timeout():
+    server = LoopbackCallbackServer(_free_port(), timeout=0.1)
+    server.start()
+    try:
+        with pytest.raises(CallbackTimeout):
+            asyncio.run(server.wait())
+    finally:
+        server.stop()
+
+
+def test_callback_strict_port_busy():
+    port = _free_port()
+    holder = socket.socket()
+    holder.bind(("127.0.0.1", port))
+    holder.listen(1)
+    try:
+        with pytest.raises(CallbackPortError):
+            LoopbackCallbackServer(port, strict_port=True).start()
+    finally:
+        holder.close()
+
+
+def test_callback_falls_back_when_port_busy():
+    port = _free_port()
+    holder = socket.socket()
+    holder.bind(("127.0.0.1", port))
+    holder.listen(1)
+    try:
+        server = LoopbackCallbackServer(port, timeout=1)
+        redirect = server.start()
+        try:
+            assert f":{port + 1}/callback" in redirect
+        finally:
+            server.stop()
+    finally:
+        holder.close()
