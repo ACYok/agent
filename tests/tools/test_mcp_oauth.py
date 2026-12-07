@@ -101,6 +101,27 @@ def test_ensure_static_client_uses_none_without_secret(tmp_path):
     assert asyncio.run(store.get_client_info()).token_endpoint_auth_method == "none"
 
 
+def test_ensure_static_client_rewrites_when_secret_changes(tmp_path):
+    store = FileTokenStorage("gh", URL, client_id="c1", directory=tmp_path)
+    asyncio.run(
+        ensure_static_client(
+            store,
+            client_id="c1",
+            client_secret="s1",
+            redirect_uri=REDIRECT,
+        )
+    )
+    asyncio.run(
+        ensure_static_client(
+            store,
+            client_id="c1",
+            client_secret="s2",
+            redirect_uri=REDIRECT,
+        )
+    )
+    assert asyncio.run(store.get_client_info()).client_secret == "s2"
+
+
 def test_ensure_client_redirect_clears_stale_registration(tmp_path):
     store = FileTokenStorage("gh", URL, directory=tmp_path)
     asyncio.run(

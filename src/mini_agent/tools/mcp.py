@@ -22,6 +22,7 @@ from mini_agent.tools.mcp_config import (
     parse_server_config,
 )
 from mini_agent.tools.mcp_oauth import (
+    AuthRequired,
     CallbackTimeout,
     FileTokenStorage,
     LoopbackCallbackServer,
@@ -53,6 +54,14 @@ CALLBACK_TIMEOUT = 300.0
 
 class McpError(RuntimeError):
     pass
+
+
+def _iter_exception_leaves(exc: BaseException):
+    if isinstance(exc, BaseExceptionGroup):
+        for child in exc.exceptions:
+            yield from _iter_exception_leaves(child)
+    else:
+        yield exc
 
 
 @dataclass
@@ -212,6 +221,7 @@ class McpManager:
                 provider = state.oauth_provider
                 if provider is not None:
                     provider.last_status = None
+                    provider.saw_401 = False
                 if info.kind == "resource":
                     future = asyncio.run_coroutine_threadsafe(
                         client.read_resource(info.uri), state.loop
@@ -224,11 +234,13 @@ class McpManager:
                     result = future.result(timeout=self._call_timeout)
                 except Exception as exc:
                     future.cancel()
-                    if isinstance(
-                        exc, (OAuthFlowError, OAuthTokenError)
-                    ) or (
-                        provider is not None
-                        and provider.last_status == 401
+                    if (
+                        isinstance(exc, (OAuthFlowError, OAuthTokenError))
+                        or self._is_auth_error(exc)
+                        or (
+                            provider is not None
+                            and provider.saw_401
+                        )
                     ):
                         self._mark_auth_required(state, exc)
                         raise McpError(f"需要重新授权: {exc}") from exc
@@ -358,7 +370,7 @@ class McpManager:
             except (Exception, asyncio.CancelledError) as exc:
                 if state.stop_requested.is_set():
                     return
-                if self._is_auth_error(exc):
+                if self._is_auth_error(exc) or self._provider_rejected(state):
                     self._mark_auth_required(state, exc)
                 else:
                     failed = True
@@ -383,7 +395,17 @@ class McpManager:
             await asyncio.sleep(0.1)
 
     def _is_auth_error(self, exc: BaseException) -> bool:
-        if isinstance(exc, (OAuthDenied, CallbackTimeout)):
+        return any(
+            self._leaf_is_auth_error(leaf)
+            for leaf in _iter_exception_leaves(exc)
+        )
+
+    def _provider_rejected(self, state: _ServerState) -> bool:
+        provider = state.oauth_provider
+        return provider is not None and provider.last_status == 401
+
+    def _leaf_is_auth_error(self, exc: BaseException) -> bool:
+        if isinstance(exc, (AuthRequired, OAuthDenied, CallbackTimeout)):
             return True
         message = str(exc)
         if isinstance(exc, OAuthTokenError):
@@ -466,18 +488,24 @@ class McpManager:
             )
             if not config.oauth_client_id:
                 await ensure_client_redirect(storage, redirect_uri)
+            async def redirect_handler(url: str) -> None:
+                if not state.auth_requested:
+                    raise AuthRequired("需要用户授权")
+                await self._open_browser(url)
+
+            async def callback_handler():
+                if not state.auth_requested:
+                    raise AuthRequired("需要用户授权")
+                return await callback.wait()
+
             provider = MiniAgentOAuthProvider(
                 config.url,
                 OAuthClientMetadata(
                     client_name="mini-agent", redirect_uris=[redirect_uri]
                 ),
                 storage,
-                redirect_handler=(
-                    self._open_browser if state.auth_requested else None
-                ),
-                callback_handler=(
-                    callback.wait if state.auth_requested else None
-                ),
+                redirect_handler=redirect_handler,
+                callback_handler=callback_handler,
                 expires_at=storage.get_expires_at(),
             )
             async with create_mcp_http_client(
@@ -580,6 +608,8 @@ class McpManager:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
+                if self._is_auth_error(exc):
+                    raise
                 raise RuntimeError(f"健康检查失败: {exc}") from exc
             try:
                 await asyncio.wait_for(
@@ -597,6 +627,7 @@ class McpManager:
             state.client = None
             state.protocol = None
             state.oauth_provider = None
+            state.auth_requested = False
             state.status = "auth_required"
             state.error = str(reason) if reason else None
             state.ready.set()

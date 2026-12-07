@@ -252,4 +252,40 @@ describe("SettingsDialog oauth status", () => {
     fireEvent.click(screen.getByText("授权"));
     expect(onAuthorize).toHaveBeenCalledWith("gh");
   });
+
+  it("shows the auth error message", () => {
+    render(
+      <SettingsDialog
+        open
+        settings={{
+          ...settings,
+          mcpServers: {
+            gh: {
+              transport: "http",
+              command: "",
+              args: [],
+              env: {},
+              url: "https://api.githubcopilot.com/mcp/",
+              headers: {},
+              enabled: true,
+              auth: "oauth"
+            }
+          }
+        }}
+        serverStatuses={[
+          {
+            name: "gh",
+            status: "auth_required",
+            tools: 0,
+            error: "无法打开浏览器，请手动访问: https://example.com/auth"
+          }
+        ]}
+        onClose={vi.fn()}
+        onSave={vi.fn()}
+        onReloadMcp={vi.fn()}
+        onAuthorize={vi.fn()}
+      />
+    );
+    expect(screen.getByText(/无法打开浏览器/)).toBeTruthy();
+  });
 });

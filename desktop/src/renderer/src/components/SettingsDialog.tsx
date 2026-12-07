@@ -323,55 +323,63 @@ export function SettingsDialog({
               ? (status?.status ?? "connecting")
               : "disabled";
             return (
-              <div
-                key={name}
-                className="flex items-center gap-2 rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
-              >
-                <input
-                  type="checkbox"
-                  aria-label={`启用 ${name}`}
-                  checked={config.enabled}
-                  onChange={() => toggleServer(name)}
-                />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium text-[var(--text)]">{name}</p>
-                  <p className="truncate text-xs text-[var(--muted)]">
-                    {config.transport === "http"
-                      ? config.url ?? ""
-                      : `${config.command} ${config.args.join(" ")}`}
-                  </p>
-                </div>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-xs ${STATUS_STYLE[statusValue]}`}
-                >
-                  {STATUS_LABEL[statusValue]}
-                </span>
-                {statusValue === "auth_required" && (
+              <div key={name} className="space-y-1">
+                <div className="flex items-center gap-2 rounded-lg border border-[var(--border)] px-3 py-2 text-sm">
+                  <input
+                    type="checkbox"
+                    aria-label={`启用 ${name}`}
+                    checked={config.enabled}
+                    onChange={() => toggleServer(name)}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium text-[var(--text)]">
+                      {name}
+                    </p>
+                    <p className="truncate text-xs text-[var(--muted)]">
+                      {config.transport === "http"
+                        ? config.url ?? ""
+                        : `${config.command} ${config.args.join(" ")}`}
+                    </p>
+                  </div>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-xs ${STATUS_STYLE[statusValue]}`}
+                  >
+                    {STATUS_LABEL[statusValue]}
+                  </span>
+                  {statusValue === "auth_required" && (
+                    <button
+                      type="button"
+                      onClick={() => onAuthorize(name)}
+                      className="text-xs text-[var(--accent)]"
+                    >
+                      授权
+                    </button>
+                  )}
+                  <span className="text-xs text-[var(--muted)]">
+                    {config.enabled ? (status?.tools ?? 0) : 0} 个工具
+                  </span>
                   <button
                     type="button"
-                    onClick={() => onAuthorize(name)}
-                    className="text-xs text-[var(--accent)]"
+                    onClick={() => beginEdit(name)}
+                    className="text-xs text-[var(--muted)]"
                   >
-                    授权
+                    编辑
                   </button>
-                )}
-                <span className="text-xs text-[var(--muted)]">
-                  {config.enabled ? (status?.tools ?? 0) : 0} 个工具
-                </span>
-                <button
-                  type="button"
-                  onClick={() => beginEdit(name)}
-                  className="text-xs text-[var(--muted)]"
-                >
-                  编辑
-                </button>
-                <button
-                  type="button"
-                  onClick={() => removeServer(name)}
-                  className="text-xs text-red-500"
-                >
-                  删除
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => removeServer(name)}
+                    className="text-xs text-red-500"
+                  >
+                    删除
+                  </button>
+                </div>
+                {status?.error &&
+                  (statusValue === "auth_required" ||
+                    statusValue === "error") && (
+                    <p className="px-3 text-xs break-words text-red-500">
+                      {status.error}
+                    </p>
+                  )}
               </div>
             );
           })}

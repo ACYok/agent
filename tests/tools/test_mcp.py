@@ -653,7 +653,8 @@ def test_restart_refreshes_expired_token(tmp_path, monkeypatch):
 def test_revoked_token_returns_to_auth_required(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENT_MCP_TOKEN_DIR", str(tmp_path / "tokens"))
     server = start_oauth_server()
-    _approve(monkeypatch)
+    opened = []
+    _approve(monkeypatch, opened)
     manager = _oauth_manager()
     manager.reload(_oauth_config("oauth", f"{server.base_url}/mcp"))
     try:
@@ -664,6 +665,7 @@ def test_revoked_token_returns_to_auth_required(tmp_path, monkeypatch):
         assert _wait_until(
             lambda: manager.status()[0]["status"] == "ready", 15
         )
+        opened.clear()
         server.revoke()
         with pytest.raises(McpError, match="授权"):
             manager.call("oauth__echo", {"text": "hi"})
@@ -671,6 +673,103 @@ def test_revoked_token_returns_to_auth_required(tmp_path, monkeypatch):
             lambda: manager.status()[0]["status"] == "auth_required"
         )
         assert manager.tools() == []
+        assert opened == []
     finally:
         manager.stop()
+        server.stop()
+
+
+def test_oauth_denial_returns_to_auth_required(tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENT_MCP_TOKEN_DIR", str(tmp_path / "tokens"))
+    server = start_oauth_server(deny=True)
+    opened = []
+    _approve(monkeypatch, opened)
+    manager = _oauth_manager()
+    manager.reload(_oauth_config("oauth", f"{server.base_url}/mcp"))
+    try:
+        assert _wait_until(
+            lambda: manager.status()[0]["status"] == "auth_required"
+        )
+        manager.authorize("oauth")
+        assert _wait_until(
+            lambda: manager.status()[0]["status"] == "auth_required", 10
+        )
+        time.sleep(2.0)
+        assert len(opened) == 1
+        assert server.authorize_hits == 1
+    finally:
+        manager.stop()
+        server.stop()
+
+
+def test_oauth_callback_timeout_returns_to_auth_required(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("AGENT_MCP_TOKEN_DIR", str(tmp_path / "tokens"))
+    server = start_oauth_server()
+    monkeypatch.setattr("webbrowser.open", lambda url: True)
+    manager = _oauth_manager(callback_timeout=0.5)
+    manager.reload(_oauth_config("oauth", f"{server.base_url}/mcp"))
+    try:
+        assert _wait_until(
+            lambda: manager.status()[0]["status"] == "auth_required"
+        )
+        manager.authorize("oauth")
+        assert _wait_until(
+            lambda: manager.status()[0]["status"] == "auth_required", 10
+        )
+    finally:
+        manager.stop()
+        server.stop()
+
+
+def test_idle_revocation_returns_to_auth_required(tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENT_MCP_TOKEN_DIR", str(tmp_path / "tokens"))
+    server = start_oauth_server()
+    opened = []
+    _approve(monkeypatch, opened)
+    manager = _oauth_manager(health_interval=0.2, health_timeout=2.0)
+    manager.reload(_oauth_config("oauth", f"{server.base_url}/mcp"))
+    try:
+        assert _wait_until(
+            lambda: manager.status()[0]["status"] == "auth_required"
+        )
+        manager.authorize("oauth")
+        assert _wait_until(
+            lambda: manager.status()[0]["status"] == "ready", 15
+        )
+        opened.clear()
+        server.revoke()
+        assert _wait_until(
+            lambda: manager.status()[0]["status"] == "auth_required", 10
+        )
+        assert opened == []
+    finally:
+        manager.stop()
+        server.stop()
+
+
+def test_refresh_failure_returns_to_auth_required(tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENT_MCP_TOKEN_DIR", str(tmp_path / "tokens"))
+    server = start_oauth_server(expires_in=1, reject_refresh=True)
+    opened = []
+    _approve(monkeypatch, opened)
+    manager = _oauth_manager()
+    config = _oauth_config("oauth", f"{server.base_url}/mcp")
+    manager.reload(config)
+    manager.authorize("oauth")
+    assert _wait_until(lambda: manager.status()[0]["status"] == "ready", 15)
+    manager.stop()
+    time.sleep(1.2)
+    opened.clear()
+
+    restarted = _oauth_manager()
+    restarted.reload(config)
+    try:
+        assert _wait_until(
+            lambda: restarted.status()[0]["status"] == "auth_required", 10
+        )
+        assert opened == []
+    finally:
+        restarted.stop()
         server.stop()

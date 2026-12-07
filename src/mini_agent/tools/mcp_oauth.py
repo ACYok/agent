@@ -158,6 +158,7 @@ async def ensure_static_client(
     if (
         existing is not None
         and existing.client_id == client_id
+        and (existing.client_secret or "") == (client_secret or "")
         and _matches_redirect(existing, redirect_uri)
     ):
         return
@@ -190,9 +191,12 @@ class MiniAgentOAuthProvider(OAuthClientProvider):
         super().__init__(*args, **kwargs)
         self._expires_at = expires_at
         self.last_status: int | None = None
+        self.saw_401 = False
 
     def record_status(self, status: int) -> None:
         self.last_status = status
+        if status == 401:
+            self.saw_401 = True
 
     async def _initialize(self) -> None:
         await super()._initialize()
@@ -223,6 +227,10 @@ class CallbackTimeout(RuntimeError):
 
 
 class OAuthDenied(RuntimeError):
+    pass
+
+
+class AuthRequired(RuntimeError):
     pass
 
 

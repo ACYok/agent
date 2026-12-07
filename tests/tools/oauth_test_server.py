@@ -94,6 +94,8 @@ def start_oauth_server(
     register: bool = True,
     form_encoded_token: bool = False,
     expires_in: int = 3600,
+    deny: bool = False,
+    reject_refresh: bool = False,
 ) -> OAuthTestServer:
     port = _free_port()
     base = f"http://127.0.0.1:{port}"
@@ -157,6 +159,12 @@ def start_oauth_server(
         state_value = params.get("state", "")
         with state["lock"]:
             state["authorize_hits"] += 1
+        if deny:
+            target = (
+                f"{redirect_uri}?error=access_denied"
+                f"&state={quote(state_value)}&iss={quote(base)}"
+            )
+            return RedirectResponse(target, status_code=302)
         target = (
             f"{redirect_uri}?code=goodcode&state={quote(state_value)}"
             f"&iss={quote(base)}"
@@ -171,6 +179,10 @@ def start_oauth_server(
             state["token_accept_headers"].append(accept)
             if grant == "refresh_token":
                 state["refresh_hits"] += 1
+                if reject_refresh:
+                    return JSONResponse(
+                        {"error": "invalid_grant"}, status_code=400
+                    )
             elif form.get("code") != "goodcode":
                 return JSONResponse({"error": "invalid_grant"}, status_code=400)
         payload = {
