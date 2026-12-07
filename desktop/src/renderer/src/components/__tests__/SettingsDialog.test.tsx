@@ -84,6 +84,7 @@ describe("SettingsDialog MCP section", () => {
         onClose={onClose}
         onSave={onSave}
         onReloadMcp={vi.fn()}
+        onAuthorize={vi.fn()}
       />
     );
     fireEvent.click(screen.getByText("保存"));
@@ -114,6 +115,7 @@ describe("SettingsDialog http servers", () => {
         onClose={vi.fn()}
         onSave={onSave}
         onReloadMcp={vi.fn()}
+        onAuthorize={vi.fn()}
       />
     );
     fireEvent.click(screen.getByText("编辑"));
