@@ -6,6 +6,7 @@ import time
 from types import SimpleNamespace
 from pathlib import Path
 
+import httpx2
 import pytest
 
 from mini_agent.tools.mcp import McpError, McpManager
@@ -487,3 +488,52 @@ def test_authorize_rejects_non_oauth_server(tmp_path):
 def test_interactive_auth_uses_auth_timeout():
     manager = McpManager(lambda servers: None, auth_connect_timeout=123.0)
     assert manager._auth_connect_timeout == 123.0
+
+
+def test_oauth_dcr_flow_authorizes_and_persists_token(tmp_path, monkeypatch):
+    from oauth_test_server import start_oauth_server
+
+    monkeypatch.setenv("AGENT_MCP_TOKEN_DIR", str(tmp_path / "tokens"))
+    server = start_oauth_server()
+    opened = []
+
+    def browser(url):
+        opened.append(url)
+        httpx2.get(url, follow_redirects=True, timeout=10)
+        return True
+
+    monkeypatch.setattr("webbrowser.open", browser)
+    manager = McpManager(
+        lambda servers: None,
+        connect_timeout=2.0,
+        auth_connect_timeout=10.0,
+        reconnect_initial=0.05,
+        reconnect_max=0.1,
+    )
+    manager.reload(
+        {
+            "oauth": {
+                "transport": "http",
+                "url": f"{server.base_url}/mcp",
+                "auth": "oauth",
+                "oauth_redirect_port": _free_port(),
+                "enabled": True,
+            }
+        }
+    )
+    try:
+        assert _wait_until(
+            lambda: manager.status()[0]["status"] == "auth_required"
+        )
+        assert opened == []
+        manager.authorize("oauth")
+        assert _wait_until(
+            lambda: manager.status()[0]["status"] == "ready", 15
+        )
+        assert opened and server.authorize_hits == 1
+        assert manager.call("oauth__echo", {"text": "hi"}) == "hi"
+        assert server.token_accept_headers[-1] == "application/json"
+        assert list((tmp_path / "tokens").glob("*.json"))
+    finally:
+        manager.stop()
+        server.stop()
