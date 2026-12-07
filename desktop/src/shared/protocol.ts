@@ -17,13 +17,19 @@ export interface McpServerConfig {
   headers?: Record<string, string>;
   enabled: boolean;
   trusted?: boolean;
+  auth?: "oauth";
+  oauth_client_id?: string;
+  oauth_client_secret?: string;
+  oauth_redirect_port?: number;
 }
 
 export type McpServerStatusValue =
   | "ready"
   | "error"
   | "disabled"
-  | "connecting";
+  | "connecting"
+  | "auth_required"
+  | "authorizing";
 
 export interface McpServerStatus {
   name: string;
@@ -93,6 +99,7 @@ export type AgentRequest =
   | { id: string; type: "turn.cancel"; session_id: string }
   | { id: string; type: "approval.response"; decision: string }
   | { id: string; type: "mcp.reload" }
+  | { id: string; type: "mcp.authorize"; server: string }
   | { id: string; type: "trace.list"; session_id: string }
   | { id: string; type: "trace.load"; session_id: string; name: string }
   | {

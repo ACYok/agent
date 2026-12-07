@@ -145,3 +145,39 @@ describe("normalizeMcpServers malformed trusted", () => {
     });
   });
 });
+
+describe("normalizeMcpServers oauth fields", () => {
+  it("keeps oauth fields for http servers", () => {
+    const result = normalizeMcpServers({
+      gh: {
+        transport: "http",
+        url: "https://api.githubcopilot.com/mcp/",
+        auth: "oauth",
+        oauth_client_id: "Iv1.x",
+        oauth_client_secret: "s",
+        oauth_redirect_port: 9000,
+        headers: {},
+        enabled: true
+      }
+    });
+    expect(result.gh.auth).toBe("oauth");
+    expect(result.gh.oauth_client_id).toBe("Iv1.x");
+    expect(result.gh.oauth_client_secret).toBe("s");
+    expect(result.gh.oauth_redirect_port).toBe(9000);
+  });
+
+  it("drops oauth fields for stdio servers", () => {
+    const result = normalizeMcpServers({
+      demo: {
+        command: "python",
+        args: [],
+        env: {},
+        auth: "oauth",
+        oauth_client_id: "x",
+        enabled: true
+      }
+    });
+    expect(result.demo.auth).toBeUndefined();
+    expect(result.demo.oauth_client_id).toBeUndefined();
+  });
+});

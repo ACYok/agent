@@ -61,7 +61,7 @@ export function normalizeMcpServers(
       if (typeof entry.url !== "string" || !entry.url) {
         continue;
       }
-      result[name] = {
+      const config: McpServerConfig = {
         transport: "http",
         command: "",
         args: [],
@@ -71,6 +71,19 @@ export function normalizeMcpServers(
         enabled,
         trusted: entry.trusted === true
       };
+      if (entry.auth === "oauth") {
+        config.auth = "oauth";
+        if (typeof entry.oauth_client_id === "string") {
+          config.oauth_client_id = entry.oauth_client_id;
+        }
+        if (typeof entry.oauth_client_secret === "string") {
+          config.oauth_client_secret = entry.oauth_client_secret;
+        }
+        if (typeof entry.oauth_redirect_port === "number") {
+          config.oauth_redirect_port = entry.oauth_redirect_port;
+        }
+      }
+      result[name] = config;
       continue;
     }
     if (typeof entry.command !== "string" || !entry.command) {
