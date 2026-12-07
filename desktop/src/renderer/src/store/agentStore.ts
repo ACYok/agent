@@ -48,6 +48,7 @@ interface AgentState {
   cancelTurn: () => void;
   respondApproval: (decision: "allow_once" | "allow_session" | "deny") => void;
   reloadMcp: () => void;
+  authorizeMcp: (server: string) => void;
   openTraces: (sessionId: string) => void;
   loadTraceFile: (sessionId: string, name: string) => void;
   newSession: (workspace: string) => void;
@@ -406,6 +407,10 @@ export const useAgentStore = create<AgentState>((set, get) => ({
 
   reloadMcp: () => {
     send({ id: newId(), type: "mcp.reload" });
+  },
+
+  authorizeMcp: (server) => {
+    send({ id: newId(), type: "mcp.authorize", server });
   },
 
   openTraces: (sessionId) => {

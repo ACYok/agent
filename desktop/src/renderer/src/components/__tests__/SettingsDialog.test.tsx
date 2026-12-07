@@ -14,7 +14,11 @@ const settings: Settings = {
   theme: "system"
 };
 
-function renderDialog(onSave = vi.fn(), onReloadMcp = vi.fn()) {
+function renderDialog(
+  onSave = vi.fn(),
+  onReloadMcp = vi.fn(),
+  onAuthorize = vi.fn()
+) {
   render(
     <SettingsDialog
       open
@@ -23,9 +27,10 @@ function renderDialog(onSave = vi.fn(), onReloadMcp = vi.fn()) {
       onClose={vi.fn()}
       onSave={onSave}
       onReloadMcp={onReloadMcp}
+      onAuthorize={onAuthorize}
     />
   );
-  return { onSave, onReloadMcp };
+  return { onSave, onReloadMcp, onAuthorize };
 }
 
 describe("SettingsDialog MCP section", () => {
@@ -211,5 +216,38 @@ describe("SettingsDialog oauth", () => {
     fireEvent.click(screen.getByText("保存"));
     const saved = onSave.mock.calls[0][0] as Settings;
     expect(saved.mcpServers.demo.auth).toBeUndefined();
+  });
+});
+
+describe("SettingsDialog oauth status", () => {
+  it("shows an authorize button when auth is required", () => {
+    const onAuthorize = vi.fn();
+    render(
+      <SettingsDialog
+        open
+        settings={{
+          ...settings,
+          mcpServers: {
+            gh: {
+              transport: "http",
+              command: "",
+              args: [],
+              env: {},
+              url: "https://api.githubcopilot.com/mcp/",
+              headers: {},
+              enabled: true,
+              auth: "oauth"
+            }
+          }
+        }}
+        serverStatuses={[{ name: "gh", status: "auth_required", tools: 0 }]}
+        onClose={vi.fn()}
+        onSave={vi.fn()}
+        onReloadMcp={vi.fn()}
+        onAuthorize={onAuthorize}
+      />
+    );
+    fireEvent.click(screen.getByText("授权"));
+    expect(onAuthorize).toHaveBeenCalledWith("gh");
   });
 });

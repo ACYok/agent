@@ -13,20 +13,25 @@ interface Props {
   onClose: () => void;
   onSave: (settings: Settings) => Promise<void>;
   onReloadMcp: () => void;
+  onAuthorize: (name: string) => void;
 }
 
 const STATUS_LABEL: Record<string, string> = {
   ready: "运行中",
   error: "启动失败",
   disabled: "已停用",
-  connecting: "连接中"
+  connecting: "连接中",
+  auth_required: "需要授权",
+  authorizing: "授权中"
 };
 
 const STATUS_STYLE: Record<string, string> = {
   ready: "bg-green-50 text-green-600",
   error: "bg-red-50 text-red-600",
   disabled: "bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400",
-  connecting: "bg-amber-50 text-amber-600"
+  connecting: "bg-amber-50 text-amber-600",
+  auth_required: "bg-amber-50 text-amber-600",
+  authorizing: "bg-blue-50 text-blue-600"
 };
 
 function parseLines(text: string): string[] {
@@ -53,7 +58,8 @@ export function SettingsDialog({
   serverStatuses,
   onClose,
   onSave,
-  onReloadMcp
+  onReloadMcp,
+  onAuthorize
 }: Props) {
   const [apiKey, setApiKey] = useState(settings.apiKey);
   const [baseUrl, setBaseUrl] = useState(settings.baseUrl);
@@ -340,6 +346,15 @@ export function SettingsDialog({
                 >
                   {STATUS_LABEL[statusValue]}
                 </span>
+                {statusValue === "auth_required" && (
+                  <button
+                    type="button"
+                    onClick={() => onAuthorize(name)}
+                    className="text-xs text-[var(--accent)]"
+                  >
+                    授权
+                  </button>
+                )}
                 <span className="text-xs text-[var(--muted)]">
                   {config.enabled ? (status?.tools ?? 0) : 0} 个工具
                 </span>

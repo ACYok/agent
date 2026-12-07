@@ -198,6 +198,7 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
         onSave={(next) => useAgentStore.getState().saveSettings(next)}
         onReloadMcp={() => useAgentStore.getState().reloadMcp()}
+        onAuthorize={(name) => useAgentStore.getState().authorizeMcp(name)}
       />
       <TraceDialog
         open={traceOpen}
