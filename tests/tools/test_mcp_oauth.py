@@ -1,16 +1,23 @@
 import asyncio
 import time
 
-from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
+import pytest
+from mcp.shared.auth import (
+    OAuthClientInformationFull,
+    OAuthClientMetadata,
+    OAuthToken,
+)
 
 from mini_agent.tools.mcp_oauth import (
     FileTokenStorage,
+    MiniAgentOAuthProvider,
     ensure_client_redirect,
     ensure_static_client,
     token_dir,
 )
 
 URL = "https://api.githubcopilot.com/mcp/"
+REDIRECT = "http://127.0.0.1:8765/callback"
 
 
 def _token(**over):
@@ -104,3 +111,43 @@ def test_ensure_client_redirect_clears_stale_registration(tmp_path):
 def test_token_dir_env_override(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENT_MCP_TOKEN_DIR", str(tmp_path))
     assert token_dir() == tmp_path
+
+
+def _provider(store, expires_at=None):
+    return MiniAgentOAuthProvider(
+        URL,
+        OAuthClientMetadata(client_name="mini-agent", redirect_uris=[REDIRECT]),
+        store,
+        expires_at=expires_at,
+    )
+
+
+def test_provider_hydrates_token_expiry(tmp_path):
+    store = FileTokenStorage("gh", URL, directory=tmp_path)
+    asyncio.run(store.set_tokens(_token()))
+    provider = _provider(store, expires_at=time.time() + 120)
+    asyncio.run(provider._initialize())
+    assert provider.context.token_expiry_time == pytest.approx(
+        time.time() + 120, abs=1
+    )
+
+
+def test_provider_accept_header_on_exchange(tmp_path):
+    store = FileTokenStorage("gh", URL, directory=tmp_path)
+    provider = _provider(store)
+    provider.context.client_info = OAuthClientInformationFull(
+        client_id="c1", redirect_uris=[REDIRECT]
+    )
+    request = asyncio.run(
+        provider._exchange_token_authorization_code("code", "verifier")
+    )
+    assert request.headers["Accept"] == "application/json"
+
+
+def test_provider_accept_header_on_refresh(tmp_path):
+    store = FileTokenStorage("gh", URL, directory=tmp_path)
+    provider = _provider(store)
+    provider.context.current_tokens = _token()
+    provider.context.client_info = OAuthClientInformationFull(client_id="c1")
+    request = asyncio.run(provider._refresh_token())
+    assert request.headers["Accept"] == "application/json"

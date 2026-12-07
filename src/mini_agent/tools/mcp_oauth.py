@@ -5,6 +5,8 @@ import re
 import tempfile
 from pathlib import Path
 
+import httpx2
+from mcp.client.auth import OAuthClientProvider
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 from mcp.shared.auth_utils import calculate_token_expiry
 
@@ -169,3 +171,30 @@ async def ensure_client_redirect(
         info, redirect_uri
     ):
         await storage.clear_client_info()
+
+
+class MiniAgentOAuthProvider(OAuthClientProvider):
+    def __init__(
+        self, *args: object, expires_at: float | None = None, **kwargs: object
+    ) -> None:
+        super().__init__(*args, **kwargs)
+        self._expires_at = expires_at
+
+    async def _initialize(self) -> None:
+        await super()._initialize()
+        if self._expires_at is not None:
+            self.context.token_expiry_time = self._expires_at
+
+    async def _exchange_token_authorization_code(
+        self, auth_code: str, code_verifier: str
+    ) -> httpx2.Request:
+        request = await super()._exchange_token_authorization_code(
+            auth_code, code_verifier
+        )
+        request.headers["Accept"] = "application/json"
+        return request
+
+    async def _refresh_token(self) -> httpx2.Request:
+        request = await super()._refresh_token()
+        request.headers["Accept"] = "application/json"
+        return request
