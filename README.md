@@ -91,6 +91,16 @@ python examples/mcp_demo_server.py
 
 在桌面版「设置 → MCP 服务器」添加：名称 `demo`、命令 `python`、参数 `examples/mcp_demo_server.py`。保存后状态变为「运行中」，工具数为 2（`echo`、`add`）。
 
+### GitHub MCP 的 OAuth 授权
+
+1. GitHub → Settings → Developer settings → OAuth Apps → New OAuth App。
+2. Authorization callback URL 填 `http://127.0.0.1:8765/callback`。
+3. 桌面端设置里新建 MCP server：URL `https://api.githubcopilot.com/mcp/`，
+   勾选「使用 OAuth 授权」，填 Client ID 与 Client secret。
+4. 保存 → 刷新工具 → 点「授权」→ 浏览器登录 → 状态变为「运行中」。
+
+不想注册 OAuth App 时，仍可在请求头填 `Authorization=Bearer <PAT>`，不勾选 OAuth。
+
 ## 组成部件对照
 
 | 部件 | CLI 版 | 桌面版 |
