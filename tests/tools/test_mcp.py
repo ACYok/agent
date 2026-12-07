@@ -436,3 +436,54 @@ def test_list_resources_times_out():
     started = time.monotonic()
     assert asyncio.run(manager._list_resources(SlowSession())) == []
     assert time.monotonic() - started < 1.0
+
+
+def test_oauth_without_token_waits_for_authorize(tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENT_MCP_TOKEN_DIR", str(tmp_path / "tokens"))
+    opened = []
+    monkeypatch.setattr("webbrowser.open", lambda url: opened.append(url) or True)
+    events = []
+    manager = McpManager(
+        lambda servers: events.append(servers),
+        connect_timeout=0.5,
+        reconnect_initial=0.05,
+        reconnect_max=0.1,
+    )
+    manager.reload(
+        {
+            "gh": {
+                "transport": "http",
+                "url": "http://127.0.0.1:1/mcp",
+                "auth": "oauth",
+                "enabled": True,
+            }
+        }
+    )
+    try:
+        assert _wait_until(
+            lambda: manager.status()[0]["status"] == "auth_required"
+        )
+        assert opened == []
+        assert manager.tools() == []
+
+        manager.authorize("gh")
+        assert manager.status()[0]["status"] == "authorizing"
+    finally:
+        manager.stop()
+
+
+def test_authorize_rejects_non_oauth_server(tmp_path):
+    manager = McpManager(lambda servers: None)
+    manager.reload({"demo": _config(sys.executable, [DEMO_SERVER])})
+    try:
+        with pytest.raises(McpError, match="OAuth"):
+            manager.authorize("demo")
+        with pytest.raises(McpError, match="OAuth"):
+            manager.authorize("missing")
+    finally:
+        manager.stop()
+
+
+def test_interactive_auth_uses_auth_timeout():
+    manager = McpManager(lambda servers: None, auth_connect_timeout=123.0)
+    assert manager._auth_connect_timeout == 123.0

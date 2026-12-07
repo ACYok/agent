@@ -2,21 +2,33 @@ import asyncio
 import os
 import threading
 import time
+import webbrowser
 from dataclasses import dataclass, field
 from typing import Callable
 
 import httpx2
 from mcp import Client, StdioServerParameters
+from mcp.client.auth import OAuthFlowError, OAuthTokenError
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import (
     create_mcp_http_client,
     streamable_http_client,
 )
+from mcp.shared.auth import OAuthClientMetadata
 
 from mini_agent.tools.mcp_config import (
     McpConfigError,
     McpServerConfig,
     parse_server_config,
+)
+from mini_agent.tools.mcp_oauth import (
+    CallbackTimeout,
+    FileTokenStorage,
+    LoopbackCallbackServer,
+    MiniAgentOAuthProvider,
+    OAuthDenied,
+    ensure_client_redirect,
+    ensure_static_client,
 )
 from mini_agent.tools.mcp_tools import (
     filtered_env,
@@ -35,6 +47,8 @@ RECONNECT_MAX = 30.0
 HEALTH_INTERVAL = 30.0
 HEALTH_TIMEOUT = 10.0
 RESOURCE_LIST_TIMEOUT = 5.0
+AUTH_CONNECT_TIMEOUT = 330.0
+CALLBACK_TIMEOUT = 300.0
 
 
 class McpError(RuntimeError):
@@ -69,6 +83,7 @@ class _ServerState:
     stop_requested: threading.Event = field(default_factory=threading.Event)
     status: str = "connecting"
     error: str | None = None
+    auth_requested: bool = False
 
 
 class McpManager:
@@ -83,6 +98,8 @@ class McpManager:
         health_interval: float = HEALTH_INTERVAL,
         health_timeout: float = HEALTH_TIMEOUT,
         resource_list_timeout: float = RESOURCE_LIST_TIMEOUT,
+        auth_connect_timeout: float = AUTH_CONNECT_TIMEOUT,
+        callback_timeout: float = CALLBACK_TIMEOUT,
     ) -> None:
         self._on_status = on_status
         self._connect_timeout = connect_timeout
@@ -92,6 +109,8 @@ class McpManager:
         self._health_interval = health_interval
         self._health_timeout = health_timeout
         self._resource_list_timeout = resource_list_timeout
+        self._auth_connect_timeout = auth_connect_timeout
+        self._callback_timeout = callback_timeout
         self._lock = threading.Lock()
         self._reload_lock = threading.RLock()
         self._states: dict[str, _ServerState] = {}
@@ -163,6 +182,18 @@ class McpManager:
             result.append(entry)
         return result
 
+    def authorize(self, name: str) -> None:
+        with self._lock:
+            state = self._states.get(name)
+            if state is None or state.config is None or state.config.auth != "oauth":
+                raise McpError(f"服务器不支持 OAuth: {name}")
+            state.auth_requested = True
+            state.status = "authorizing"
+            state.error = None
+            state.ready.set()
+        self._emit_status()
+        self._wake_loop(state)
+
     def call(self, namespaced: str, arguments: dict) -> str:
         with self._lock:
             states = list(self._states.values())
@@ -189,6 +220,9 @@ class McpManager:
                     result = future.result(timeout=self._call_timeout)
                 except Exception as exc:
                     future.cancel()
+                    if isinstance(exc, (OAuthFlowError, OAuthTokenError)):
+                        self._mark_auth_required(state, exc)
+                        raise McpError(f"需要重新授权: {exc}") from exc
                     self._mark_call_failure(state, client, exc)
                     raise McpError(f"MCP 调用失败: {exc}") from exc
                 if info.kind == "resource":
@@ -315,16 +349,42 @@ class McpManager:
             except (Exception, asyncio.CancelledError) as exc:
                 if state.stop_requested.is_set():
                     return
-                failed = True
-                self._mark_disconnected(state, exc)
+                if self._is_auth_error(exc):
+                    self._mark_auth_required(state, exc)
+                else:
+                    failed = True
+                    self._mark_disconnected(state, exc)
             else:
                 if state.stop_requested.is_set():
                     return
-                delay = self._reconnect_initial
-                self._mark_disconnected(state, "连接已断开，正在重连")
+                if state.status != "auth_required":
+                    delay = self._reconnect_initial
+                    self._mark_disconnected(state, "连接已断开，正在重连")
+            if state.status == "auth_required":
+                await self._wait_for_authorize(state)
+                continue
             await self._sleep_or_stop(state, delay)
             if failed:
                 delay = min(delay * 2, self._reconnect_max)
+
+    async def _wait_for_authorize(self, state: _ServerState) -> None:
+        while (
+            not state.stop_requested.is_set() and not state.auth_requested
+        ):
+            await asyncio.sleep(0.1)
+
+    def _is_auth_error(self, exc: BaseException) -> bool:
+        if isinstance(exc, (OAuthDenied, CallbackTimeout)):
+            return True
+        message = str(exc)
+        if isinstance(exc, OAuthTokenError):
+            return "invalid_grant" in message
+        if isinstance(exc, OAuthFlowError):
+            return (
+                "No redirect handler" in message
+                or "无法打开浏览器" in message
+            )
+        return False
 
     def _http_timeout(self) -> httpx2.Timeout:
         return httpx2.Timeout(
@@ -351,7 +411,14 @@ class McpManager:
                 env=env,
                 cwd=os.getcwd(),
             )
-            await self._run_client(state, config, stdio_client(params))
+            await self._run_client(
+                state,
+                config,
+                stdio_client(params),
+                timeout=self._connect_timeout,
+            )
+        elif config.auth == "oauth":
+            await self._connect_oauth(state, config)
         else:
             async with create_mcp_http_client(
                 headers=config.headers or None,
@@ -361,16 +428,89 @@ class McpManager:
                     state,
                     config,
                     streamable_http_client(config.url, http_client=http_client),
+                    timeout=self._connect_timeout,
                 )
 
+    async def _connect_oauth(
+        self, state: _ServerState, config: McpServerConfig
+    ) -> None:
+        storage = FileTokenStorage(
+            state.name, config.url, client_id=config.oauth_client_id
+        )
+        if not state.auth_requested:
+            tokens = await storage.get_tokens()
+            if tokens is None:
+                self._mark_auth_required(state)
+                return
+        callback = LoopbackCallbackServer(
+            config.oauth_redirect_port,
+            strict_port=bool(config.oauth_client_id),
+            timeout=self._callback_timeout,
+        )
+        try:
+            redirect_uri = callback.start()
+            await ensure_static_client(
+                storage,
+                client_id=config.oauth_client_id,
+                client_secret=config.oauth_client_secret,
+                redirect_uri=redirect_uri,
+            )
+            if not config.oauth_client_id:
+                await ensure_client_redirect(storage, redirect_uri)
+            provider = MiniAgentOAuthProvider(
+                config.url,
+                OAuthClientMetadata(
+                    client_name="mini-agent", redirect_uris=[redirect_uri]
+                ),
+                storage,
+                redirect_handler=(
+                    self._open_browser if state.auth_requested else None
+                ),
+                callback_handler=(
+                    callback.wait if state.auth_requested else None
+                ),
+                expires_at=storage.get_expires_at(),
+            )
+            async with create_mcp_http_client(
+                headers=config.headers or None,
+                timeout=self._http_timeout(),
+                auth=provider,
+            ) as http_client:
+                timeout = (
+                    self._auth_connect_timeout
+                    if state.auth_requested
+                    else self._connect_timeout
+                )
+                await self._run_client(
+                    state,
+                    config,
+                    streamable_http_client(
+                        config.url, http_client=http_client
+                    ),
+                    timeout=timeout,
+                )
+        finally:
+            callback.stop()
+
+    async def _open_browser(self, url: str) -> None:
+        if not webbrowser.open(url):
+            raise OAuthFlowError(
+                f"无法打开浏览器，请手动访问: {url}"
+            )
+
     async def _run_client(
-        self, state: _ServerState, config: McpServerConfig, transport
+        self,
+        state: _ServerState,
+        config: McpServerConfig,
+        transport,
+        *,
+        timeout: float,
     ) -> None:
         client = Client(transport, mode="auto", cache=None)
         try:
-            async with asyncio.timeout(self._connect_timeout):
+            async with asyncio.timeout(timeout):
                 await client.__aenter__()
-            await self._serve_session(state, config, client)
+            await self._serve_session(state, config, client, timeout=timeout)
         finally:
             await client.__aexit__(None, None, None)
 
@@ -385,10 +525,15 @@ class McpManager:
             return []
 
     async def _serve_session(
-        self, state: _ServerState, config: McpServerConfig, client: Client
+        self,
+        state: _ServerState,
+        config: McpServerConfig,
+        client: Client,
+        *,
+        timeout: float,
     ) -> None:
         listed = await asyncio.wait_for(
-            client.list_tools(), timeout=self._connect_timeout
+            client.list_tools(), timeout=timeout
         )
         if state.stop_requested.is_set():
             return
@@ -406,6 +551,7 @@ class McpManager:
             state.tools = infos
             state.status = "ready"
             state.error = None
+            state.auth_requested = False
             state.ready.set()
         self._emit_status()
         await self._monitor(state, client)
@@ -428,6 +574,18 @@ class McpManager:
                 continue
             return
 
+    def _mark_auth_required(self, state: _ServerState, reason=None) -> None:
+        with self._lock:
+            for info in state.tools:
+                self._used_names.discard(info.namespaced)
+            state.tools = []
+            state.client = None
+            state.protocol = None
+            state.status = "auth_required"
+            state.error = str(reason) if reason else None
+            state.ready.set()
+        self._emit_status()
+
     def _mark_disconnected(self, state: _ServerState, reason) -> None:
         message = str(reason) or reason.__class__.__name__
         with self._lock:
@@ -444,6 +602,8 @@ class McpManager:
     async def _sleep_or_stop(self, state: _ServerState, delay: float) -> None:
         end = time.monotonic() + delay
         while not state.stop_requested.is_set():
+            if state.auth_requested:
+                return
             remaining = end - time.monotonic()
             if remaining <= 0:
                 return
