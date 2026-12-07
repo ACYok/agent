@@ -84,6 +84,7 @@ class _ServerState:
     status: str = "connecting"
     error: str | None = None
     auth_requested: bool = False
+    oauth_provider: MiniAgentOAuthProvider | None = None
 
 
 class McpManager:
@@ -208,6 +209,9 @@ class McpManager:
                 ):
                     raise McpError(f"MCP 工具不可用: {namespaced}")
                 client = state.client
+                provider = state.oauth_provider
+                if provider is not None:
+                    provider.last_status = None
                 if info.kind == "resource":
                     future = asyncio.run_coroutine_threadsafe(
                         client.read_resource(info.uri), state.loop
@@ -220,7 +224,12 @@ class McpManager:
                     result = future.result(timeout=self._call_timeout)
                 except Exception as exc:
                     future.cancel()
-                    if isinstance(exc, (OAuthFlowError, OAuthTokenError)):
+                    if isinstance(
+                        exc, (OAuthFlowError, OAuthTokenError)
+                    ) or (
+                        provider is not None
+                        and provider.last_status == 401
+                    ):
                         self._mark_auth_required(state, exc)
                         raise McpError(f"需要重新授权: {exc}") from exc
                     self._mark_call_failure(state, client, exc)
@@ -476,6 +485,12 @@ class McpManager:
                 timeout=self._http_timeout(),
                 auth=provider,
             ) as http_client:
+                async def record_status(response) -> None:
+                    provider.record_status(response.status_code)
+
+                http_client.event_hooks["response"].append(record_status)
+                with self._lock:
+                    state.oauth_provider = provider
                 timeout = (
                     self._auth_connect_timeout
                     if state.auth_requested
@@ -581,6 +596,7 @@ class McpManager:
             state.tools = []
             state.client = None
             state.protocol = None
+            state.oauth_provider = None
             state.status = "auth_required"
             state.error = str(reason) if reason else None
             state.ready.set()
@@ -594,6 +610,7 @@ class McpManager:
             state.tools = []
             state.client = None
             state.protocol = None
+            state.oauth_provider = None
             state.status = "error"
             state.error = message
             state.ready.set()

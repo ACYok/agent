@@ -189,6 +189,10 @@ class MiniAgentOAuthProvider(OAuthClientProvider):
     ) -> None:
         super().__init__(*args, **kwargs)
         self._expires_at = expires_at
+        self.last_status: int | None = None
+
+    def record_status(self, status: int) -> None:
+        self.last_status = status
 
     async def _initialize(self) -> None:
         await super()._initialize()

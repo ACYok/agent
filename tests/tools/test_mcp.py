@@ -8,6 +8,7 @@ from pathlib import Path
 
 import httpx2
 import pytest
+from oauth_test_server import start_oauth_server
 
 from mini_agent.tools.mcp import McpError, McpManager
 
@@ -491,8 +492,6 @@ def test_interactive_auth_uses_auth_timeout():
 
 
 def test_oauth_dcr_flow_authorizes_and_persists_token(tmp_path, monkeypatch):
-    from oauth_test_server import start_oauth_server
-
     monkeypatch.setenv("AGENT_MCP_TOKEN_DIR", str(tmp_path / "tokens"))
     server = start_oauth_server()
     opened = []
@@ -534,6 +533,144 @@ def test_oauth_dcr_flow_authorizes_and_persists_token(tmp_path, monkeypatch):
         assert manager.call("oauth__echo", {"text": "hi"}) == "hi"
         assert server.token_accept_headers[-1] == "application/json"
         assert list((tmp_path / "tokens").glob("*.json"))
+    finally:
+        manager.stop()
+        server.stop()
+
+
+def _oauth_config(name, url, **over):
+    config = {
+        "transport": "http",
+        "url": url,
+        "auth": "oauth",
+        "oauth_redirect_port": _free_port(),
+        "enabled": True,
+    }
+    config.update(over)
+    return {name: config}
+
+
+def _oauth_manager(**over):
+    options = {
+        "connect_timeout": 2.0,
+        "auth_connect_timeout": 10.0,
+        "reconnect_initial": 0.05,
+        "reconnect_max": 0.1,
+    }
+    options.update(over)
+    return McpManager(lambda servers: None, **options)
+
+
+def _approve(monkeypatch, opened=None):
+    def browser(url):
+        if opened is not None:
+            opened.append(url)
+        httpx2.get(url, follow_redirects=True, timeout=10)
+        return True
+
+    monkeypatch.setattr("webbrowser.open", browser)
+
+
+def test_static_client_form_encoded_token(tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENT_MCP_TOKEN_DIR", str(tmp_path / "tokens"))
+    server = start_oauth_server(register=False, form_encoded_token=True)
+    _approve(monkeypatch)
+    manager = _oauth_manager()
+    manager.reload(
+        _oauth_config(
+            "gh",
+            f"{server.base_url}/mcp",
+            oauth_client_id="static",
+            oauth_client_secret="secret",
+        )
+    )
+    try:
+        assert _wait_until(
+            lambda: manager.status()[0]["status"] == "auth_required"
+        )
+        manager.authorize("gh")
+        assert _wait_until(
+            lambda: manager.status()[0]["status"] == "ready", 15
+        )
+        assert server.token_accept_headers[-1] == "application/json"
+    finally:
+        manager.stop()
+        server.stop()
+
+
+def test_slow_authorization_exceeds_connect_timeout(tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENT_MCP_TOKEN_DIR", str(tmp_path / "tokens"))
+    server = start_oauth_server()
+
+    def slow_browser(url):
+        time.sleep(1.5)  # 超过 connect_timeout=0.5
+        httpx2.get(url, follow_redirects=True, timeout=10)
+        return True
+
+    monkeypatch.setattr("webbrowser.open", slow_browser)
+    manager = _oauth_manager(connect_timeout=0.5)
+    manager.reload(_oauth_config("oauth", f"{server.base_url}/mcp"))
+    try:
+        assert _wait_until(
+            lambda: manager.status()[0]["status"] == "auth_required"
+        )
+        manager.authorize("oauth")
+        assert _wait_until(
+            lambda: manager.status()[0]["status"] == "ready", 15
+        )
+    finally:
+        manager.stop()
+        server.stop()
+
+
+def test_restart_refreshes_expired_token(tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENT_MCP_TOKEN_DIR", str(tmp_path / "tokens"))
+    server = start_oauth_server(expires_in=1)
+    opened = []
+    _approve(monkeypatch, opened)
+    manager = _oauth_manager()
+    config = _oauth_config("oauth", f"{server.base_url}/mcp")
+    manager.reload(config)
+    manager.authorize("oauth")
+    assert _wait_until(lambda: manager.status()[0]["status"] == "ready", 15)
+    manager.stop()
+    time.sleep(1.2)
+    opened.clear()
+
+    restarted = _oauth_manager()
+    restarted.reload(config)
+    try:
+        assert _wait_until(
+            lambda: restarted.status()[0]["status"] == "ready", 15
+        )
+        assert opened == []
+        assert server.refresh_hits == 1
+    finally:
+        restarted.stop()
+        server.stop()
+
+
+def test_revoked_token_returns_to_auth_required(tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENT_MCP_TOKEN_DIR", str(tmp_path / "tokens"))
+    server = start_oauth_server()
+    _approve(monkeypatch)
+    manager = _oauth_manager()
+    manager.reload(_oauth_config("oauth", f"{server.base_url}/mcp"))
+    try:
+        assert _wait_until(
+            lambda: manager.status()[0]["status"] == "auth_required"
+        )
+        manager.authorize("oauth")
+        assert _wait_until(
+            lambda: manager.status()[0]["status"] == "ready", 15
+        )
+        server.revoke()
+        with pytest.raises(McpError, match="授权"):
+            manager.call("oauth__echo", {"text": "hi"})
+        assert _wait_until(
+            lambda: manager.status()[0]["status"] == "auth_required"
+        )
+        assert manager.tools() == []
     finally:
         manager.stop()
         server.stop()
