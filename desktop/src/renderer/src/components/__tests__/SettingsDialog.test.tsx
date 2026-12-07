@@ -156,3 +156,60 @@ describe("SettingsDialog trust", () => {
     expect(saved.mcpServers.demo.trusted).toBe(false);
   });
 });
+
+describe("SettingsDialog oauth", () => {
+  it("saves oauth fields for an http server", () => {
+    const { onSave } = renderDialog();
+    fireEvent.click(screen.getByText("添加服务器"));
+    fireEvent.change(screen.getByPlaceholderText("名称"), {
+      target: { value: "gh" }
+    });
+    fireEvent.change(screen.getByLabelText("传输方式"), {
+      target: { value: "http" }
+    });
+    fireEvent.change(
+      screen.getByPlaceholderText("URL（例如 https://host/mcp）"),
+      { target: { value: "https://api.githubcopilot.com/mcp/" } }
+    );
+    fireEvent.click(screen.getByLabelText("使用 OAuth 授权"));
+    fireEvent.change(screen.getByLabelText("OAuth Client ID"), {
+      target: { value: "Iv1.x" }
+    });
+    fireEvent.change(screen.getByLabelText("OAuth Client Secret"), {
+      target: { value: "s" }
+    });
+    fireEvent.change(screen.getByLabelText("OAuth 回调端口"), {
+      target: { value: "9000" }
+    });
+    fireEvent.click(screen.getByText("保存服务器"));
+    fireEvent.click(screen.getByText("保存"));
+    const saved = onSave.mock.calls[0][0] as Settings;
+    expect(saved.mcpServers.gh.auth).toBe("oauth");
+    expect(saved.mcpServers.gh.oauth_client_id).toBe("Iv1.x");
+    expect(saved.mcpServers.gh.oauth_client_secret).toBe("s");
+    expect(saved.mcpServers.gh.oauth_redirect_port).toBe(9000);
+  });
+
+  it("blocks oauth with an Authorization header", () => {
+    const { onSave } = renderDialog();
+    fireEvent.click(screen.getByText("编辑"));
+    fireEvent.change(screen.getByLabelText("传输方式"), {
+      target: { value: "http" }
+    });
+    fireEvent.change(
+      screen.getByPlaceholderText("URL（例如 https://host/mcp）"),
+      { target: { value: "https://x/mcp" } }
+    );
+    fireEvent.click(screen.getByLabelText("使用 OAuth 授权"));
+    fireEvent.change(screen.getByLabelText("请求头"), {
+      target: { value: "Authorization=Bearer t" }
+    });
+    fireEvent.click(screen.getByText("保存服务器"));
+    expect(
+      screen.getByText(/OAuth 模式不能同时设置 Authorization/)
+    ).toBeTruthy();
+    fireEvent.click(screen.getByText("保存"));
+    const saved = onSave.mock.calls[0][0] as Settings;
+    expect(saved.mcpServers.demo.auth).toBeUndefined();
+  });
+});

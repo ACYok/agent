@@ -74,6 +74,11 @@ export function SettingsDialog({
   const [transport, setTransport] = useState<"stdio" | "http">("stdio");
   const [url, setUrl] = useState("");
   const [headersText, setHeadersText] = useState("");
+  const [oauthEnabled, setOauthEnabled] = useState(false);
+  const [oauthClientId, setOauthClientId] = useState("");
+  const [oauthClientSecret, setOauthClientSecret] = useState("");
+  const [oauthPort, setOauthPort] = useState("8765");
+  const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -103,6 +108,11 @@ export function SettingsDialog({
     setTransport("stdio");
     setUrl("");
     setHeadersText("");
+    setOauthEnabled(false);
+    setOauthClientId("");
+    setOauthClientSecret("");
+    setOauthPort("8765");
+    setFormError(null);
   };
 
   const beginEdit = (name: string): void => {
@@ -125,6 +135,11 @@ export function SettingsDialog({
         .map(([key, value]) => `${key}=${value}`)
         .join("\n")
     );
+    setOauthEnabled(config.auth === "oauth");
+    setOauthClientId(config.oauth_client_id ?? "");
+    setOauthClientSecret(config.oauth_client_secret ?? "");
+    setOauthPort(String(config.oauth_redirect_port ?? 8765));
+    setFormError(null);
   };
 
   const saveServer = (): void => {
@@ -138,28 +153,56 @@ export function SettingsDialog({
     if (transport === "http" && !url.trim()) {
       return;
     }
+    const headers = parseEnv(headersText);
+    if (transport === "http" && oauthEnabled) {
+      const hasAuthorization = Object.keys(headers).some(
+        (key) => key.toLowerCase() === "authorization"
+      );
+      if (hasAuthorization) {
+        setFormError("OAuth 模式不能同时设置 Authorization 请求头");
+        return;
+      }
+      const port = Number(oauthPort || "8765");
+      if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+        setFormError("OAuth 回调端口必须在 1024-65535");
+        return;
+      }
+    }
+    setFormError(null);
     setMcpServers((previous) => {
       const next = { ...previous };
       const existing = next[editOriginal ?? name];
-      next[name] =
-        transport === "http"
-          ? {
-              transport: "http",
-              command: "",
-              args: [],
-              env: {},
-              url: url.trim(),
-              headers: parseEnv(headersText),
-              enabled: existing?.enabled ?? true,
-              trusted
-            }
-          : {
-              command: command.trim(),
-              args: parseLines(argsText),
-              env: parseEnv(envText),
-              enabled: existing?.enabled ?? true,
-              trusted
-            };
+      if (transport === "http") {
+        const config: McpServerConfig = {
+          transport: "http",
+          command: "",
+          args: [],
+          env: {},
+          url: url.trim(),
+          headers,
+          enabled: existing?.enabled ?? true,
+          trusted
+        };
+        if (oauthEnabled) {
+          config.auth = "oauth";
+          if (oauthClientId.trim()) {
+            config.oauth_client_id = oauthClientId.trim();
+          }
+          if (oauthClientSecret.trim()) {
+            config.oauth_client_secret = oauthClientSecret.trim();
+          }
+          config.oauth_redirect_port = Number(oauthPort || "8765");
+        }
+        next[name] = config;
+      } else {
+        next[name] = {
+          command: command.trim(),
+          args: parseLines(argsText),
+          env: parseEnv(envText),
+          enabled: existing?.enabled ?? true,
+          trusted
+        };
+      }
       if (editOriginal && editOriginal !== name) {
         delete next[editOriginal];
       }
@@ -358,6 +401,46 @@ export function SettingsDialog({
                     rows={2}
                     className="w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]"
                   />
+                  <label className="flex items-center gap-2 text-sm text-[var(--muted)]">
+                    <input
+                      type="checkbox"
+                      aria-label="使用 OAuth 授权"
+                      checked={oauthEnabled}
+                      onChange={(event) =>
+                        setOauthEnabled(event.target.checked)
+                      }
+                    />
+                    使用 OAuth 授权
+                  </label>
+                  {oauthEnabled && (
+                    <>
+                      <input
+                        aria-label="OAuth Client ID"
+                        placeholder="Client ID（可留空，自动注册）"
+                        value={oauthClientId}
+                        onChange={(event) =>
+                          setOauthClientId(event.target.value)
+                        }
+                        className="w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]"
+                      />
+                      <input
+                        aria-label="OAuth Client Secret"
+                        placeholder="Client Secret（公开客户端可留空）"
+                        value={oauthClientSecret}
+                        onChange={(event) =>
+                          setOauthClientSecret(event.target.value)
+                        }
+                        className="w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]"
+                      />
+                      <input
+                        aria-label="OAuth 回调端口"
+                        placeholder="回调端口，缺省 8765"
+                        value={oauthPort}
+                        onChange={(event) => setOauthPort(event.target.value)}
+                        className="w-full rounded-lg border border-[var(--border)] bg-[var(--panel)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]"
+                      />
+                    </>
+                  )}
                 </>
               ) : (
                 <>
@@ -392,6 +475,9 @@ export function SettingsDialog({
                 />
                 信任此服务器（只读工具自动放行）
               </label>
+              {formError && (
+                <p className="text-xs text-red-500">{formError}</p>
+              )}
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
