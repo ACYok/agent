@@ -1,11 +1,11 @@
 # Mini Agent（CLI + 桌面工作助手）
 
-一个从零手写、用于学习 agent 原理的项目，包含两个可运行形态：
+一个从零手写、不依赖任何 Agent 框架、用于学习 Agent 原理的项目，提供 CLI 与桌面端 2 种可运行形态，核心循环、工具协议与消息转换均为手写实现：
 
-- **CLI 版**：Python 命令行 agent，手写 tool-use 循环，带计算器与查时间工具
-- **桌面版**：Electron + React 界面（DeepSeek 风格），通过 stdio JSONL 驱动同一套 Python agent 核心；支持工作区文件操作、命令执行与 MCP 工具（危险操作需审批），并提供审批 diff 视图与三档主题
+- **CLI 版**：Python 命令行 Agent，手写 tool-use 循环，单轮最多执行 8 步工具调用，支持流式输出与取消当前轮次；内置计算器、时间查询、目录列举、读文件、写文件、编辑文件、命令执行共 7 个本地工具
+- **桌面版**：Electron + React 界面（DeepSeek 风格），通过 stdio JSONL 驱动同一套 Python Agent 核心；支持工作区范围限制、危险操作审批与 diff 视图、本地 stdio / 远程 Streamable HTTP 2 种 MCP 传输（静态请求头 / OAuth 2 种鉴权）、亮色 / 深色 / 跟随系统 3 档主题与 SQLite 会话历史持久化
 
-不依赖任何 agent 框架，核心循环、工具协议、消息转换都是手写的。
+Windows 安装包内置 Python 3.12.8 运行时，用户无需单独安装 Python。
 
 ## 目录结构
 
@@ -152,7 +152,7 @@ npm test
 npm run build
 ```
 
-Python 测试约 119 个，桌面端 57 个，全部离线运行（用假模型驱动循环），不需要网络或 key。
+Python 测试 236 个，桌面端 94 个，全部离线运行（用假模型驱动循环），不需要网络或 key。
 
 ## 换模型 / 换平台
 
